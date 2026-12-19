@@ -1,0 +1,63 @@
+{{define "content"}}
+<h2>Текущая конфигурация</h2>
+{{with .Config}}
+<section class="card">
+  <h3>Сервер и панель</h3>
+  <dl class="kv">
+    <dt>server.listen_addr</dt><dd>{{.Server.ListenAddr}}</dd>
+    <dt>server.webhook_secret</dt><dd>{{if .Server.WebhookSecret}}{{.Server.WebhookSecret}}{{else}}—{{end}}</dd>
+    <dt>server.worker_pool_size</dt><dd>{{.Server.WorkerPoolSize}}</dd>
+    <dt>server.queue_size</dt><dd>{{.Server.QueueSize}}</dd>
+    <dt>admin.listen_addr</dt><dd>{{if .Admin.ListenAddr}}{{.Admin.ListenAddr}}{{else}}—{{end}}</dd>
+  </dl>
+</section>
+<section class="card">
+  <h3>Jenkins и Gitea</h3>
+  <dl class="kv">
+    <dt>jenkins.base_url</dt><dd>{{.Jenkins.BaseURL}}</dd>
+    <dt>jenkins.username</dt><dd>{{.Jenkins.Username}}</dd>
+    <dt>jenkins.api_token</dt><dd>{{if .Jenkins.APIToken}}{{.Jenkins.APIToken}}{{else}}—{{end}}</dd>
+    <dt>jenkins.poll_interval</dt><dd>{{.Jenkins.PollInterval}}</dd>
+    <dt>jenkins.timeout</dt><dd>{{.Jenkins.Timeout}}</dd>
+    <dt>jenkins.insecure_skip_verify</dt><dd>{{.Jenkins.InsecureSkipVerify}}</dd>
+    <dt>gitea.base_url</dt><dd>{{.Gitea.BaseURL}}</dd>
+    <dt>gitea.token</dt><dd>{{if .Gitea.Token}}{{.Gitea.Token}}{{else}}—{{end}}</dd>
+    <dt>gitea.sync_interval</dt><dd>{{.Gitea.EffectiveSyncInterval}}</dd>
+    <dt>gitea.insecure_skip_verify</dt><dd>{{.Gitea.InsecureSkipVerify}}</dd>
+    <dt>metrics.auth_token</dt><dd>{{if .Metrics.AuthToken}}{{.Metrics.AuthToken}}{{else}}—{{end}}</dd>
+    <dt>storage.dsn</dt><dd>{{if .Storage.DSN}}{{.Storage.DSN}}{{else}}—{{end}}</dd>
+    <dt>storage.history_retention</dt><dd>{{.Storage.EffectiveHistoryRetention}}</dd>
+  </dl>
+</section>
+<section class="card">
+  <h3>Репозитории и правила (только просмотр)</h3>
+  {{if .Repositories}}
+  {{range .Repositories}}
+  <div class="rule-block">
+    <h4>{{.Name}} — {{if .IsEnabled}}включён{{else}}отключён{{end}}</h4>
+    <p>Проверки:</p>
+    <ul>
+      {{range .Checks}}
+      <li>{{.Name}} ({{.Type}}) — {{if .IsEnabled}}включена{{else}}отключена{{end}}{{if .Context}} · context: {{.Context}}{{end}}</li>
+      {{else}}
+      <li>нет проверок</li>
+      {{end}}
+    </ul>
+    <p>Триггеры:</p>
+    <ul>
+      {{range .Triggers}}
+      <li>{{.Name}} ({{.Type}}) — {{if .IsEnabled}}включён{{else}}отключён{{end}} · события: {{join .Events ", "}}{{if .JenkinsJobLink}} · pattern: {{.JenkinsJobLink.JobPattern}}{{end}}</li>
+      {{else}}
+      <li>нет триггеров</li>
+      {{end}}
+    </ul>
+  </div>
+  {{end}}
+  {{else}}
+  <p>Репозитории не настроены.</p>
+  {{end}}
+</section>
+{{else}}
+<p>Конфигурация недоступна.</p>
+{{end}}
+{{end}}

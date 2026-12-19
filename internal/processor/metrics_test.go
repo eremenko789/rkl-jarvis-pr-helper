@@ -102,6 +102,7 @@ func waitProcessorMetric(t *testing.T, m *metrics.Metrics, key string, want floa
 
 func metricsTestConfig(workerPoolSize, queueSize int, repos ...config.RepositoryRule) *config.Config {
 	cfg := &config.Config{
+		Storage:      config.StorageConfig{DSN: "postgres://test"},
 		Server:       config.ServerConfig{WorkerPoolSize: workerPoolSize, QueueSize: queueSize},
 		Jenkins:      config.JenkinsConfig{BaseURL: "https://j", Timeout: time.Second},
 		Gitea:        config.GiteaConfig{BaseURL: "https://g", Token: "t"},

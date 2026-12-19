@@ -1,0 +1,27 @@
+{{define "content"}}
+<h2>Бэкапы конфигурации</h2>
+{{if .Backups}}
+<p>Хранятся последние {{len .Backups}} резервных копий. Перед откатом текущая конфигурация также сохраняется в новый бэкап.</p>
+<table>
+  <thead><tr><th>Файл</th><th>Создан</th><th>Действие</th></tr></thead>
+  <tbody>
+  {{range .Backups}}
+    <tr>
+      <td>{{.Name}}</td>
+      <td>{{formatTime .CreatedAt}}</td>
+      <td>
+        <form method="post" action="/backups/restore" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+          <input type="hidden" name="base_hash" value="{{$.BaseHash}}">
+          <input type="hidden" name="name" value="{{.Name}}">
+          <button type="submit">Откатить</button>
+        </form>
+      </td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p>Бэкапов пока нет.</p>
+{{end}}
+{{end}}

@@ -1,0 +1,60 @@
+{{define "content"}}
+<h2>{{if .Form.OriginalName}}Проверка{{else}}Новая проверка{{end}} для {{.Form.Repo}}</h2>
+<section class="card">
+<form method="post" action="{{.Form.ActionURL}}" class="stack">
+  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+  <input type="hidden" name="base_hash" value="{{.Form.BaseHash}}">
+  <input type="hidden" name="repo" value="{{.Form.Repo}}">
+  <input type="hidden" name="original_name" value="{{.Form.OriginalName}}">
+
+  <div class="grid2">
+    <label>Имя <input type="text" name="name" value="{{.Form.Name}}" required></label>
+    <label>Тип
+      <select name="type">
+        <option value="file_blacklist" {{if eq .Form.Type "file_blacklist"}}selected{{end}}>file_blacklist</option>
+        <option value="conventional_commits" {{if eq .Form.Type "conventional_commits"}}selected{{end}}>conventional_commits</option>
+        <option value="open_prs" {{if eq .Form.Type "open_prs"}}selected{{end}}>open_prs</option>
+      </select>
+    </label>
+  </div>
+  <label class="checkbox"><input type="checkbox" name="enabled" value="1" {{if .Form.Enabled}}checked{{end}}> Включена</label>
+  <label>Context <input type="text" name="context" value="{{.Form.Context}}"></label>
+  <div class="grid2">
+    <label>Успешное описание <input type="text" name="success_description" value="{{.Form.SuccessDescription}}"></label>
+    <label>Описание неуспеха <input type="text" name="failure_description" value="{{.Form.FailureDescription}}"></label>
+  </div>
+  <label>Целевые ветки (по одной на строку)
+    <textarea name="target_branches" rows="3">{{.Form.TargetBranchesText}}</textarea>
+  </label>
+
+  <fieldset data-check-type="file_blacklist">
+    <legend>file_blacklist</legend>
+    <label>Шаблоны путей (по одному на строку)
+      <textarea name="patterns" rows="3">{{.Form.PatternsText}}</textarea>
+    </label>
+  </fieldset>
+  <fieldset data-check-type="conventional_commits">
+    <legend>conventional_commits</legend>
+    <label>Разрешённые типы (по одному на строку)
+      <textarea name="allowed_types" rows="3">{{.Form.AllowedTypesText}}</textarea>
+    </label>
+    <label class="checkbox"><input type="checkbox" name="skip_merge_commits" value="1" {{if .Form.SkipMergeCommits}}checked{{end}}> Пропускать Merge/Revert</label>
+  </fieldset>
+  <fieldset data-check-type="open_prs">
+    <legend>open_prs</legend>
+    <label>title_patterns (по одному на строку)
+      <textarea name="title_patterns" rows="3">{{.Form.TitlePatternsText}}</textarea>
+    </label>
+    <label>skip_title_patterns (по одному на строку)
+      <textarea name="skip_title_patterns" rows="3">{{.Form.SkipTitleText}}</textarea>
+    </label>
+    <label>skip_description <input type="text" name="skip_description" value="{{.Form.SkipDescription}}"></label>
+  </fieldset>
+
+  <div class="actions">
+    <button type="submit">Сохранить</button>
+    <a href="/repositories">Отмена</a>
+  </div>
+</form>
+</section>
+{{end}}

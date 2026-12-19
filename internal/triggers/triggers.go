@@ -9,6 +9,9 @@ import "github.com/example/gitea-jenkins-webhook/internal/config"
 func Applicable(rules []config.TriggerRule, action, baseBranch string) []config.TriggerRule {
 	matched := make([]config.TriggerRule, 0, len(rules))
 	for _, rule := range rules {
+		if !rule.IsEnabled() {
+			continue
+		}
 		if rule.MatchesAction(action) && rule.MatchesTargetBranch(baseBranch) {
 			matched = append(matched, rule)
 		}

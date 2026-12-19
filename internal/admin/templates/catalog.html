@@ -1,0 +1,54 @@
+{{define "catalog_content"}}
+{{if .Notice}}<div class="flash">{{.Notice}}</div>{{end}}
+{{if .PollURL}}<div hx-get="{{.PollURL}}" hx-trigger="load delay:1s" hx-target="#catalog-content" hx-swap="innerHTML"></div>{{end}}
+<h2>Каталог организаций и репозиториев Gitea</h2>
+{{with .Catalog}}
+<section class="card">
+  <div class="rule-head">
+    <div>
+      <p>Статус последней синхронизации: <strong>{{if .State.Status}}{{.State.Status}}{{else}}нет данных{{end}}</strong></p>
+      <p>Последняя попытка: {{formatTimePtr .State.LastAttemptAt}} · последняя успешная: {{formatTimePtr .State.LastSuccessAt}}</p>
+      {{if .State.Error}}<p class="error">Ошибка: {{.State.Error}}</p>{{end}}
+    </div>
+    <form method="post" action="/catalog/refresh" class="inline-form"
+          hx-post="/catalog/refresh" hx-target="#catalog-content" hx-swap="innerHTML">
+      <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+      <button type="submit">Обновить каталог</button>
+    </form>
+  </div>
+</section>
+<section class="card">
+  <h3>Организации</h3>
+  {{if .Organizations}}
+  <ul>{{range .Organizations}}<li>{{.}}</li>{{end}}</ul>
+  {{else}}
+  <p>Организации не загружены.</p>
+  {{end}}
+  <h3>Репозитории</h3>
+  {{if .Repositories}}
+  <table>
+    <thead><tr><th>Репозиторий</th><th>Владелец</th><th>URL</th><th>Архив</th><th>Правило</th></tr></thead>
+    <tbody>
+    {{range .Repositories}}
+    <tr>
+      <td>{{.FullName}}</td>
+      <td>{{.Owner}}</td>
+      <td>{{if .HTMLURL}}{{.HTMLURL}}{{else}}—{{end}}</td>
+      <td>{{if .Archived}}да{{else}}нет{{end}}</td>
+      <td>
+        {{if index $.Configured .FullName}}правило настроено{{else}}<a href="/repositories/new?name={{urlquery .FullName}}">Добавить правило</a>{{end}}
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p>Каталог пуст. Нажмите «Обновить каталог».</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}
+
+{{define "content"}}
+<div id="catalog-content">{{template "catalog_content" .}}</div>
+{{end}}

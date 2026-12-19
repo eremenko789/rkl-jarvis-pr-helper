@@ -1,0 +1,129 @@
+{{define "content"}}
+<h2>Статистика по организациям и репозиториям</h2>
+<section class="card">
+<form method="get" action="/statistics" class="filters">
+  <label>Период
+    <select name="period">
+      <option value="24h" {{if eq .Period "24h"}}selected{{end}}>24 часа</option>
+      <option value="7d" {{if eq .Period "7d"}}selected{{end}}>7 дней</option>
+      <option value="30d" {{if eq .Period "30d"}}selected{{end}}>30 дней</option>
+      <option value="custom" {{if eq .Period "custom"}}selected{{end}}>Произвольный</option>
+    </select>
+  </label>
+  <label>От <input type="text" name="from" value="{{.FromValue}}" placeholder="2026-01-01T00:00"></label>
+  <label>До <input type="text" name="to" value="{{.ToValue}}" placeholder="2026-01-02T00:00"></label>
+  <label>Организация <input type="text" name="organization" value="{{.Organization}}"></label>
+  <label>Репозиторий <input type="text" name="repository" value="{{.Repository}}"></label>
+  <button type="submit">Показать</button>
+</form>
+</section>
+{{if .Report}}
+{{if .Empty}}
+<p>Нет данных за выбранный период.</p>
+{{else}}
+{{$totals := .Report.Totals}}
+<section class="card">
+  <h3>Общие итоги</h3>
+  <p>Период: {{formatTime .Report.From}} — {{formatTime .Report.To}}</p>
+  <table>
+    <thead><tr><th>Принято</th><th>Обработано</th><th>Проигнорировано</th><th>Отклонено</th></tr></thead>
+    <tbody><tr><td>{{$totals.Status.Accepted}}</td><td>{{$totals.Status.Processed}}</td><td>{{$totals.Status.Ignored}}</td><td>{{$totals.Status.Rejected}}</td></tr></tbody>
+  </table>
+  <h4>Отклонения по причинам</h4>
+  <table>
+    <thead><tr><th>unsupported_event</th><th>invalid_body</th><th>invalid_signature</th><th>invalid_payload</th><th>queue_unavailable</th></tr></thead>
+    <tbody><tr>
+      <td>{{index $totals.Status.RejectedByReason "unsupported_event"}}</td>
+      <td>{{index $totals.Status.RejectedByReason "invalid_body"}}</td>
+      <td>{{index $totals.Status.RejectedByReason "invalid_signature"}}</td>
+      <td>{{index $totals.Status.RejectedByReason "invalid_payload"}}</td>
+      <td>{{index $totals.Status.RejectedByReason "queue_unavailable"}}</td>
+    </tr></tbody>
+  </table>
+  <h4>Игнорирование по причинам</h4>
+  <table>
+    <thead><tr><th>empty_repository</th><th>unconfigured_repository</th><th>disabled_repository</th></tr></thead>
+    <tbody><tr>
+      <td>{{index $totals.Status.IgnoredByReason "empty_repository"}}</td>
+      <td>{{index $totals.Status.IgnoredByReason "unconfigured_repository"}}</td>
+      <td>{{index $totals.Status.IgnoredByReason "disabled_repository"}}</td>
+    </tr></tbody>
+  </table>
+  <h4>Длительность обработки</h4>
+  {{if $totals.Duration.HasData}}
+  <p>Средняя: {{formatMS $totals.Duration.AvgMS}} мс · p95: {{formatMS $totals.Duration.P95MS}} мс · максимум: {{formatMS $totals.Duration.MaxMS}} мс · событий: {{$totals.Duration.Count}}</p>
+  {{else}}
+  <p>Нет обработанных событий за период.</p>
+  {{end}}
+</section>
+<section class="card">
+  <h3>Организации и репозитории</h3>
+  <table>
+    <thead><tr><th>Организация / репозиторий</th><th>Принято</th><th>Отклонено</th><th>Обработано</th><th>Проигнорировано</th><th>Средняя, мс</th><th>p95, мс</th><th>Максимум, мс</th></tr></thead>
+    <tbody>
+    {{range .Report.Organizations}}
+      <tr class="org-row">
+        <td><strong>{{.Organization}}</strong></td><td>{{.Status.Accepted}}</td><td>{{.Status.Rejected}}</td><td>{{.Status.Processed}}</td><td>{{.Status.Ignored}}</td>
+        <td>{{if .Duration.HasData}}{{formatMS .Duration.AvgMS}}{{else}}—{{end}}</td><td>{{if .Duration.HasData}}{{formatMS .Duration.P95MS}}{{else}}—{{end}}</td><td>{{if .Duration.HasData}}{{formatMS .Duration.MaxMS}}{{else}}—{{end}}</td>
+      </tr>
+      {{range .Repositories}}
+      <tr>
+        <td class="indent">{{.Repository}}</td><td>{{.Status.Accepted}}</td><td>{{.Status.Rejected}}</td><td>{{.Status.Processed}}</td><td>{{.Status.Ignored}}</td>
+        <td>{{if .Duration.HasData}}{{formatMS .Duration.AvgMS}}{{else}}—{{end}}</td><td>{{if .Duration.HasData}}{{formatMS .Duration.P95MS}}{{else}}—{{end}}</td><td>{{if .Duration.HasData}}{{formatMS .Duration.MaxMS}}{{else}}—{{end}}</td>
+      </tr>
+      {{end}}
+    {{end}}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h3>Распределение по событиям (общие итоги)</h3>
+  {{if $totals.Actions}}
+  <table><thead><tr><th>Действие</th><th>Количество</th></tr></thead>
+  <tbody>{{range $totals.Actions}}<tr><td>{{.Action}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  {{else}}<p>Нет событий.</p>{{end}}
+</section>
+<section class="card">
+  <h3>Применение правил (общие итоги)</h3>
+  {{if $totals.RuleResults}}
+  <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Исход</th><th>Количество</th></tr></thead>
+  <tbody>{{range $totals.RuleResults}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Outcome}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  {{else}}<p>Правила не применялись.</p>{{end}}
+</section>
+<section class="card">
+  <h3>Причины ошибок (топ-20, общие итоги)</h3>
+  {{if $totals.Errors}}
+  <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Ошибка</th><th>Количество</th></tr></thead>
+  <tbody>{{range $totals.Errors}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Error}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  {{else}}<p>Ошибок нет.</p>{{end}}
+</section>
+<section class="card">
+  <h3>Детализация по организациям и репозиториям</h3>
+  {{range .Report.Organizations}}
+  <h4>{{.Organization}}</h4>
+  {{if .Actions}}
+  <table><thead><tr><th>Действие</th><th>Количество</th></tr></thead><tbody>{{range .Actions}}<tr><td>{{.Action}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  {{end}}
+  {{if .RuleResults}}
+  <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Исход</th><th>Количество</th></tr></thead><tbody>{{range .RuleResults}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Outcome}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  {{end}}
+  {{if .Errors}}
+  <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Ошибка</th><th>Количество</th></tr></thead><tbody>{{range .Errors}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Error}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  {{end}}
+  {{range .Repositories}}
+  <h5>{{.Repository}}</h5>
+  {{if .Actions}}
+  <table><thead><tr><th>Действие</th><th>Количество</th></tr></thead><tbody>{{range .Actions}}<tr><td>{{.Action}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  {{end}}
+  {{if .RuleResults}}
+  <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Исход</th><th>Количество</th></tr></thead><tbody>{{range .RuleResults}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Outcome}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  {{end}}
+  {{if .Errors}}
+  <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Ошибка</th><th>Количество</th></tr></thead><tbody>{{range .Errors}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Error}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  {{end}}
+  {{end}}
+  {{end}}
+</section>
+{{end}}
+{{end}}
+{{end}}

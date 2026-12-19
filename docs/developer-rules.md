@@ -26,7 +26,7 @@
 | `make tidy` | `go mod tidy`. |
 | `make ci` | Последовательно `tidy`, `lint`, `test`, `build`. |
 | `make clean` | Удаление `bin/`, `coverage.out`, `coverage.html`. |
-| `make docker-build` / `make docker-run` | Сборка образа / запуск контейнера. |
+| `make docker-build` / `make docker-run` | Сборка образа / запуск стека Docker Compose (PostgreSQL 19 + webhook-service). |
 | `make docker-compose` | `docker compose up -d --build`. |
 | `make e2e` | Полный цикл локальных E2E: стенд, тесты, отчёт. |
 

@@ -115,6 +115,7 @@ func blacklistConfig(t *testing.T, repos []config.RepositoryRule, rules ...confi
 		t.Fatal("org/repo is required to attach checks")
 	}
 	cfg := &config.Config{
+		Storage:      config.StorageConfig{DSN: "postgres://test"},
 		Server:       config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins:      config.JenkinsConfig{BaseURL: "https://jenkins.example.com", PollInterval: time.Millisecond, Timeout: time.Second},
 		Gitea:        config.GiteaConfig{BaseURL: "https://gitea.example.com", Token: "t"},

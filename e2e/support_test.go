@@ -152,6 +152,9 @@ type e2eEnv struct {
 	JenkinsUser      string
 	JenkinsPassword  string
 	WebhookURL       string
+	AdminURL         string
+	AdminUser        string
+	AdminPassword    string
 	WebhookTargetURL string
 	WebhookSecret    string
 	MetricsToken     string
@@ -171,6 +174,9 @@ func loadEnv() e2eEnv {
 		JenkinsUser:      envOr("JENKINS_USER", "admin"),
 		JenkinsPassword:  envOr("JENKINS_PASSWORD", "admin"),
 		WebhookURL:       strings.TrimRight(envOr("WEBHOOK_URL", "http://localhost:18081"), "/"),
+		AdminURL:         strings.TrimRight(envOr("ADMIN_URL", "http://localhost:18082"), "/"),
+		AdminUser:        envOr("E2E_ADMIN_USER", "e2e-admin"),
+		AdminPassword:    envOr("E2E_ADMIN_PASSWORD", "e2e-admin-password"),
 		WebhookTargetURL: envOr("E2E_WEBHOOK_TARGET_URL", "http://webhook-service:8080/webhook"),
 		WebhookSecret:    envOr("E2E_WEBHOOK_SECRET", "e2e-webhook-secret"),
 		MetricsToken:     envOr("E2E_METRICS_TOKEN", "e2e-metrics-token"),

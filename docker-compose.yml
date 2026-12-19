@@ -1,16 +1,40 @@
 services:
+  postgres:
+    image: postgres:19
+    container_name: gitea-jenkins-webhook-postgres
+    restart: always
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-webhook}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-webhook}
+      - POSTGRES_DB=${POSTGRES_DB:-webhook}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-webhook} -d $${POSTGRES_DB:-webhook}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   webhook-service:
-    build: 
+    build:
       context: .
       network: host
     container_name: gitea-jenkins-webhook
     restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       - CONFIG_FILE=/etc/webhook/config.yaml
+      - WEBHOOK_ADMIN_USER=${WEBHOOK_ADMIN_USER:-admin}
+      - WEBHOOK_ADMIN_PASSWORD=${WEBHOOK_ADMIN_PASSWORD:-change-me}
     volumes:
-      - ./config.yaml:/etc/webhook/config.yaml:ro
+      # Каталог монтируется целиком: атомарная замена config.yaml не работает
+      # при single-file bind mount (rename временного файла поверх точки монтирования).
+      - ./:/etc/webhook
       - ./logs:/var/log/webhook
     ports:
+      - "8080:8080"
       - "8081:8081"
     logging:
       driver: "json-file"
@@ -18,3 +42,6 @@ services:
         max-size: "10m"
         max-file: "3"
         tag: "{{.Name}}"
+
+volumes:
+  postgres-data:

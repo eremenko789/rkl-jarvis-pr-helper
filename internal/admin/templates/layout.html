@@ -1,0 +1,37 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/static/admin.css">
+{{if .Username}}<script src="/static/htmx.min.js" defer></script><script src="/static/app.js" defer></script>{{end}}
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><a href="/">Webhook Admin</a></div>
+  {{if .Username}}
+  <nav>
+    <a href="/" class="{{if eq .Active "config"}}active{{end}}">Конфигурация</a>
+    <a href="/repositories" class="{{if eq .Active "repositories"}}active{{end}}">Репозитории и правила</a>
+    <a href="/catalog" class="{{if eq .Active "catalog"}}active{{end}}">Каталог Gitea</a>
+    <a href="/history" class="{{if eq .Active "history"}}active{{end}}">История</a>
+    <a href="/statistics" class="{{if eq .Active "statistics"}}active{{end}}">Статистика</a>
+    <a href="/backups" class="{{if eq .Active "backups"}}active{{end}}">Бэкапы</a>
+  </nav>
+  <div class="userbox">
+    <span>{{.Username}}</span>
+    <form method="post" action="/logout" class="inline-form">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+      <button type="submit" class="secondary">Выйти</button>
+    </form>
+  </div>
+  {{end}}
+</header>
+<main class="content">
+{{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
+{{if .Error}}<div class="error">{{.Error}}</div>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>{{end}}

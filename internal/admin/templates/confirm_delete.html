@@ -1,0 +1,22 @@
+{{define "content"}}
+<h2>Подтверждение удаления</h2>
+<section class="card narrow">
+  <p>Удалить правило?</p>
+  <dl class="kv">
+    <dt>Тип</dt><dd>{{.Kind}}</dd>
+    <dt>Репозиторий</dt><dd>{{.Repo}}</dd>
+    {{if .Name}}<dt>Имя</dt><dd>{{.Name}}</dd>{{end}}
+  </dl>
+  <form method="post" action="/repositories/delete" class="stack">
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <input type="hidden" name="base_hash" value="{{.BaseHash}}">
+    <input type="hidden" name="kind" value="{{.Kind}}">
+    <input type="hidden" name="repo" value="{{.Repo}}">
+    <input type="hidden" name="name" value="{{.Name}}">
+    <div class="actions">
+      <button type="submit">Удалить</button>
+      <a href="/repositories">Отмена</a>
+    </div>
+  </form>
+</section>
+{{end}}

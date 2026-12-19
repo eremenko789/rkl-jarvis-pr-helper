@@ -1,0 +1,48 @@
+{{define "content"}}
+<h2>{{if .Form.OriginalName}}Триггер{{else}}Новый триггер{{end}} для {{.Form.Repo}}</h2>
+<section class="card">
+<form method="post" action="{{.Form.ActionURL}}" class="stack">
+  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+  <input type="hidden" name="base_hash" value="{{.Form.BaseHash}}">
+  <input type="hidden" name="repo" value="{{.Form.Repo}}">
+  <input type="hidden" name="original_name" value="{{.Form.OriginalName}}">
+
+  <div class="grid2">
+    <label>Имя <input type="text" name="name" value="{{.Form.Name}}" required></label>
+    <label>Тип
+      <select name="type">
+        <option value="jenkins_job_link" {{if eq .Form.Type "jenkins_job_link"}}selected{{end}}>jenkins_job_link</option>
+      </select>
+    </label>
+  </div>
+  <label class="checkbox"><input type="checkbox" name="enabled" value="1" {{if .Form.Enabled}}checked{{end}}> Включён</label>
+  <fieldset>
+    <legend>События</legend>
+    <div class="checkbox-grid">
+    {{range .Form.Events}}
+      <label class="checkbox"><input type="checkbox" name="events" value="{{.Name}}" {{if .Checked}}checked{{end}}> {{.Name}}</label>
+    {{end}}
+    </div>
+  </fieldset>
+  <label>Целевые ветки (по одной на строку)
+    <textarea name="target_branches" rows="3">{{.Form.TargetBranchesText}}</textarea>
+  </label>
+  <div class="grid2">
+    <label>job_root <input type="text" name="job_root" value="{{.Form.JobRoot}}"></label>
+    <label>job_pattern <input type="text" name="job_pattern" value="{{.Form.JobPattern}}" required></label>
+  </div>
+  <div class="grid3">
+    <label>initial_delay <input type="text" name="initial_delay" value="{{.Form.InitialDelay}}" placeholder="10s"></label>
+    <label>poll_interval <input type="text" name="poll_interval" value="{{.Form.PollInterval}}" placeholder="15s"></label>
+    <label>timeout <input type="text" name="timeout" value="{{.Form.Timeout}}" placeholder="5m"></label>
+  </div>
+  <label>success_comment_template <input type="text" name="success_comment_template" value="{{.Form.SuccessCommentTemplate}}"></label>
+  <label>failure_comment_template <input type="text" name="failure_comment_template" value="{{.Form.FailureCommentTemplate}}"></label>
+
+  <div class="actions">
+    <button type="submit">Сохранить</button>
+    <a href="/repositories">Отмена</a>
+  </div>
+</form>
+</section>
+{{end}}

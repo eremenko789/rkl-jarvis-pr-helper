@@ -11,11 +11,25 @@ import (
 	"strings"
 	"time"
 
+	"github.com/example/gitea-jenkins-webhook/internal/admin"
 	"github.com/example/gitea-jenkins-webhook/internal/config"
 	"github.com/example/gitea-jenkins-webhook/internal/gitea"
 	"github.com/example/gitea-jenkins-webhook/internal/jenkins"
 	"github.com/example/gitea-jenkins-webhook/internal/jobpattern"
+	"github.com/example/gitea-jenkins-webhook/internal/storage"
 )
+
+// checkStore — минимальный интерфейс хранилища для проверки подключения PostgreSQL.
+type checkStore interface {
+	Ping(ctx context.Context) error
+	Close()
+}
+
+// openStoreForCheck открывает хранилище PostgreSQL для команды check.
+// Переменная подменяется в тестах, чтобы не требовать реальную БД.
+var openStoreForCheck = func(ctx context.Context, dsn string, logger *slog.Logger) (checkStore, error) {
+	return storage.Open(ctx, dsn, logger)
+}
 
 // checkResult хранит результаты проверки конфигурации и подключений.
 type checkResult struct {
@@ -78,7 +92,38 @@ func runCheck(configPath string, logger *slog.Logger, stdout, stderr io.Writer) 
 		result.warnings++
 	}
 
+	// Additional check: admin panel credentials are required when panel is enabled.
+	if cfg.Admin.ListenAddr != "" {
+		if _, err := admin.CredentialsForAdmin(cfg.Admin.ListenAddr, os.Getenv); err != nil {
+			fmt.Fprintf(stderr, "✗ Admin panel configuration invalid: %v\n", err)
+			result.errors++
+			return 1
+		}
+		fmt.Fprintln(stdout, "✓ Admin panel credentials are configured")
+		result.passed++
+	}
+
 	ctx := context.Background()
+
+	// Additional check: PostgreSQL accessibility without changing schema or data.
+	checkCtx, cancelCheck := context.WithTimeout(ctx, 10*time.Second)
+	store, err := openStoreForCheck(checkCtx, cfg.Storage.DSN, logger)
+	if err != nil {
+		cancelCheck()
+		fmt.Fprintf(stderr, "✗ PostgreSQL is not accessible: %v\n", err)
+		result.errors++
+		return 1
+	}
+	pingErr := store.Ping(checkCtx)
+	cancelCheck()
+	store.Close()
+	if pingErr != nil {
+		fmt.Fprintf(stderr, "✗ PostgreSQL is not accessible: %v\n", pingErr)
+		result.errors++
+		return 1
+	}
+	fmt.Fprintln(stdout, "✓ PostgreSQL is accessible")
+	result.passed++
 
 	// Stage 4: Check Jenkins accessibility
 	jenkinsHTTPClient := config.NewHTTPClient(cfg.Jenkins.InsecureSkipVerify, 10*time.Second)

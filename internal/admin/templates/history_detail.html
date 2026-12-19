@@ -1,0 +1,68 @@
+{{define "content"}}
+<h2>Запись истории {{.Detail.ID}}</h2>
+<p><a href="/history">← К истории</a></p>
+{{with .Detail}}
+<section class="card">
+  <h3>Запрос и приём</h3>
+  <dl class="kv">
+    <dt>Получено</dt><dd>{{formatTime .ReceivedAt}}</dd>
+    <dt>Завершено</dt><dd>{{formatTimePtr .CompletedAt}}</dd>
+    <dt>Удалённый адрес</dt><dd>{{if .RemoteAddr}}{{.RemoteAddr}}{{else}}—{{end}}</dd>
+    <dt>Заголовок события</dt><dd>{{if .EventHeader}}{{.EventHeader}}{{else}}—{{end}}</dd>
+    <dt>Исход приёма</dt><dd>{{.Outcome}} (HTTP {{.HTTPStatus}})</dd>
+    <dt>Причина отказа</dt><dd>{{if .RejectReason}}{{.RejectReason}}{{else}}—{{end}}</dd>
+    <dt>Репозиторий</dt><dd>{{if .Repository}}{{.Repository}}{{else}}—{{end}}</dd>
+    <dt>Организация</dt><dd>{{if .Organization}}{{.Organization}}{{else}}—{{end}}</dd>
+    <dt>Действие</dt><dd>{{if .Action}}{{.Action}}{{else}}—{{end}}</dd>
+    <dt>Номер PR</dt><dd>{{if .PRNumber}}{{.PRNumber}}{{else}}—{{end}}</dd>
+    <dt>Отправитель</dt><dd>{{if .Sender}}{{.Sender}}{{else}}—{{end}}</dd>
+    <dt>Статус обработки</dt><dd>{{if .ProcessingStatus}}{{.ProcessingStatus}}{{else}}—{{end}}</dd>
+    <dt>Причина игнорирования</dt><dd>{{if .IgnoredReason}}{{.IgnoredReason}}{{else}}—{{end}}</dd>
+    <dt>Длительность обработки</dt><dd>{{.DurationMS}} мс</dd>
+  </dl>
+</section>
+<section class="card">
+  <h3>Заголовки запроса</h3>
+  {{if $.Headers}}
+  <table>
+    <thead><tr><th>Заголовок</th><th>Значение</th></tr></thead>
+    <tbody>
+    {{range $.Headers}}<tr><td>{{.Name}}</td><td>{{.Value}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p>Заголовки отсутствуют.</p>
+  {{end}}
+  <h3>Тело запроса</h3>
+  <pre class="body">{{if .RequestBody}}{{.RequestBody}}{{else}}—{{end}}</pre>
+</section>
+<section class="card">
+  <h3>Результаты проверок</h3>
+  {{if .Checks}}
+  <table>
+    <thead><tr><th>Имя</th><th>Тип</th><th>Context</th><th>Исход</th><th>Описание</th><th>Ошибка</th><th>Длительность, мс</th></tr></thead>
+    <tbody>
+    {{range .Checks}}
+    <tr><td>{{.Name}}</td><td>{{.Type}}</td><td>{{if .Context}}{{.Context}}{{else}}—{{end}}</td><td>{{.Outcome}}</td><td>{{if .Description}}{{.Description}}{{else}}—{{end}}</td><td>{{if .Error}}{{.Error}}{{else}}—{{end}}</td><td>{{.DurationMS}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p>Проверки не выполнялись.</p>
+  {{end}}
+  <h3>Результаты триггеров</h3>
+  {{if .Triggers}}
+  <table>
+    <thead><tr><th>Имя</th><th>Тип</th><th>Исход</th><th>Задача Jenkins</th><th>URL</th><th>Комментарий</th><th>Ошибка</th><th>Длительность, мс</th></tr></thead>
+    <tbody>
+    {{range .Triggers}}
+    <tr><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Outcome}}</td><td>{{if .JobName}}{{.JobName}}{{else}}—{{end}}</td><td>{{if .JobURL}}{{.JobURL}}{{else}}—{{end}}</td><td>{{if .CommentBody}}{{.CommentBody}}{{else}}—{{end}}</td><td>{{if .Error}}{{.Error}}{{else}}—{{end}}</td><td>{{.DurationMS}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p>Триггеры не выполнялись.</p>
+  {{end}}
+</section>
+{{end}}
+{{end}}

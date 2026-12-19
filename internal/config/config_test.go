@@ -24,6 +24,7 @@ func validTrigger(name, pattern string) config.TriggerRule {
 
 func triggerConfig(triggers ...config.TriggerRule) *config.Config {
 	return &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{{
@@ -37,6 +38,8 @@ func TestLoad(t *testing.T) {
 	cfgContent := `
 server:
   listen_addr: ":9000"
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
   username: "john"
@@ -137,6 +140,7 @@ func TestLoad_EmptyFile(t *testing.T) {
 
 func TestValidate_Valid(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Server:  config.ServerConfig{ListenAddr: ":9000"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
@@ -160,6 +164,7 @@ func TestValidate_Valid(t *testing.T) {
 
 func TestValidate_Defaults(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Server:  config.ServerConfig{}, // empty listen_addr, zero pool/queue
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com", PollInterval: 0, Timeout: 0},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
@@ -183,6 +188,7 @@ func TestValidate_Defaults(t *testing.T) {
 
 func TestValidate_MissingJenkinsURL(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: ""},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 	}
@@ -197,6 +203,7 @@ func TestValidate_MissingJenkinsURL(t *testing.T) {
 
 func TestValidate_MissingGiteaURL(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "", Token: "t"},
 	}
@@ -208,6 +215,7 @@ func TestValidate_MissingGiteaURL(t *testing.T) {
 
 func TestValidate_MissingGiteaToken(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: ""},
 	}
@@ -219,6 +227,7 @@ func TestValidate_MissingGiteaToken(t *testing.T) {
 
 func TestValidate_RepoMissingName(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{
@@ -233,6 +242,7 @@ func TestValidate_RepoMissingName(t *testing.T) {
 
 func TestValidate_DuplicateRepositoryName(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{
@@ -251,6 +261,7 @@ func TestValidate_DuplicateRepositoryName(t *testing.T) {
 
 func TestValidate_DuplicateRepositoryNameNonAdjacent(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{
@@ -270,6 +281,7 @@ func TestValidate_DuplicateRepositoryNameNonAdjacent(t *testing.T) {
 
 func TestValidate_UniqueRepositoryNames(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{
@@ -284,6 +296,8 @@ func TestValidate_UniqueRepositoryNames(t *testing.T) {
 
 func TestLoad_DuplicateRepositoryName(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -311,6 +325,8 @@ repositories:
 
 func TestLoad_UniqueRepositoryNames(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -356,6 +372,8 @@ server:
   listen_addr: ":0"
   worker_pool_size: 1
   queue_size: 10
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -398,6 +416,8 @@ func TestValidate_ValidJobPatternTemplateWithDeferredRegexError(t *testing.T) {
 
 func TestLoad_InvalidCommentTemplateIsAllowed(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -439,6 +459,7 @@ func TestValidate_TriggerMissingJobPattern(t *testing.T) {
 
 func TestValidate_TriggerInheritsIntervals(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{
 			BaseURL:      "https://j.example.com",
 			PollInterval: 20 * time.Second,
@@ -474,6 +495,7 @@ func TestValidate_DefaultTemplates(t *testing.T) {
 
 func TestGetRepositoryRule_Found(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Repositories: []config.RepositoryRule{
 			{Name: "org/repo"},
 		},
@@ -492,6 +514,7 @@ func TestGetRepositoryRule_Found(t *testing.T) {
 
 func TestGetRepositoryRule_NotFound(t *testing.T) {
 	cfg := &config.Config{
+		Storage:   config.StorageConfig{DSN: "postgres://test"},
 		RepoIndex: map[string]config.RepoID{"org/repo": {}},
 	}
 	_, ok := cfg.GetRepositoryRule("other/repo")
@@ -502,6 +525,7 @@ func TestGetRepositoryRule_NotFound(t *testing.T) {
 
 func TestGetRepositoryRule_NilIndex(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Repositories: []config.RepositoryRule{
 			{Name: "org/repo"},
 		},
@@ -638,6 +662,8 @@ func TestLoad_ExampleConfig(t *testing.T) {
 
 func TestLoad_Checks(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -827,6 +853,7 @@ func TestCheckRule_MatchesTargetBranchWithoutValidate(t *testing.T) {
 
 func TestValidate_RepositoryWithoutChecks(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{
@@ -850,6 +877,7 @@ func TestValidate_ChecksSameNameDifferentRepos(t *testing.T) {
 		FileBlacklist:  &config.FileBlacklistCheck{Patterns: []string{"go.sum"}},
 	}
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{
@@ -864,6 +892,7 @@ func TestValidate_ChecksSameNameDifferentRepos(t *testing.T) {
 
 func checkConfig(rules ...config.CheckRule) *config.Config {
 	return &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{{
@@ -885,6 +914,8 @@ func TestNewHTTPClient_TransportNotNil(t *testing.T) {
 
 func TestLoad_ConventionalCommitsCheck(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -940,6 +971,8 @@ repositories:
 
 func TestLoad_ConventionalCommitsDefaults(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -1038,6 +1071,8 @@ func TestValidate_ConventionalCommitsForeignSpecs(t *testing.T) {
 
 func TestLoad_OpenPRsCheck(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -1092,6 +1127,8 @@ repositories:
 
 func TestLoad_OpenPRsSkipPatterns(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -1369,6 +1406,8 @@ func TestConventionalCommitsCheck_Helpers(t *testing.T) {
 
 func TestLoad_Triggers(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
   poll_interval: 7s
@@ -1455,6 +1494,7 @@ func TestValidate_TriggerFields(t *testing.T) {
 
 	t.Run("same name in different repositories", func(t *testing.T) {
 		cfg := &config.Config{
+			Storage: config.StorageConfig{DSN: "postgres://test"},
 			Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 			Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 			Repositories: []config.RepositoryRule{
@@ -1647,6 +1687,8 @@ func TestLoad_LegacyJenkinsFieldsRejected(t *testing.T) {
 	for _, tt := range legacyFields {
 		t.Run(tt.field, func(t *testing.T) {
 			cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -1676,6 +1718,8 @@ repositories:
 
 func TestLoad_UnknownFieldsRejected(t *testing.T) {
 	cfgContent := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
   unexpected_key: "value"
@@ -1703,6 +1747,8 @@ repositories:
 
 func TestLoad_MetricsAuthToken(t *testing.T) {
 	baseConfig := `
+storage:
+  dsn: "postgres://test"
 jenkins:
   base_url: "https://jenkins.example.com"
 gitea:
@@ -1728,10 +1774,10 @@ repositories: []
 			wantToken: "",
 		},
 		{
-			name:      "auth_token with surrounding whitespace rejected",
-			extra:     "metrics:\n  auth_token: \"  keep-me  \"\n",
-			wantErr:   true,
-			errPart:   "must not contain leading or trailing whitespace",
+			name:    "auth_token with surrounding whitespace rejected",
+			extra:   "metrics:\n  auth_token: \"  keep-me  \"\n",
+			wantErr: true,
+			errPart: "must not contain leading or trailing whitespace",
 		},
 		{
 			name:      "non-empty auth_token without whitespace",
@@ -1775,6 +1821,7 @@ repositories: []
 func TestValidate_MetricsAuthTokenWhitespace(t *testing.T) {
 	for _, token := range []string{" leading", "trailing ", " both "} {
 		cfg := &config.Config{
+			Storage: config.StorageConfig{DSN: "postgres://test"},
 			Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 			Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 			Metrics: config.MetricsConfig{AuthToken: token},

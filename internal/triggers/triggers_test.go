@@ -9,6 +9,7 @@ import (
 func validateTriggers(t *testing.T, rules ...config.TriggerRule) []config.TriggerRule {
 	t.Helper()
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://jenkins.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://gitea.example.com", Token: "token"},
 		Repositories: []config.RepositoryRule{{
