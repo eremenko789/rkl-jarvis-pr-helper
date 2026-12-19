@@ -1,90 +1,113 @@
 {{define "content"}}
-<h2>Репозитории и правила</h2>
-<p><a href="/repositories/new">Добавить репозиторий</a> · <a href="/catalog">Каталог Gitea</a></p>
+<div class="page-head">
+  <div>
+    <h2>Репозитории и правила</h2>
+    <p class="page-lead">Управляйте правилами проверок и триггеров. Изменения валидируются, сохраняются с резервной копией и применяются без перезапуска сервиса.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="/repositories/new">Добавить репозиторий</a>
+    <a class="btn btn-secondary" href="/catalog">Каталог Gitea</a>
+  </div>
+</div>
 {{if .Rules}}
 {{range .Rules}}
 {{$repoName := .Name}}
-<section class="card rule-block">
+<section class="card rule-card">
   <div class="rule-head">
-    <h3>{{.Name}} — {{if .IsEnabled}}включён{{else}}отключён{{end}}</h3>
+    <div>
+      <h3>{{.Name}}</h3>
+      <div class="repo-meta"><span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включён{{else}}отключён{{end}}</span> · проверок: {{len .Checks}} · триггеров: {{len .Triggers}}</div>
+    </div>
     <div class="actions">
       <form method="post" action="/repositories/toggle" class="inline-form">
         <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
         <input type="hidden" name="base_hash" value="{{$.BaseHash}}">
         <input type="hidden" name="kind" value="repository">
         <input type="hidden" name="repo" value="{{.Name}}">
-        <button type="submit">{{if .IsEnabled}}Отключить{{else}}Включить{{end}}</button>
+        <button type="submit" class="btn btn-ghost btn-sm">{{if .IsEnabled}}Отключить{{else}}Включить{{end}}</button>
       </form>
-      <a href="/repositories/confirm-delete?kind=repository&repo={{urlquery .Name}}">Удалить</a>
+      <a class="btn btn-danger-ghost btn-sm" href="/repositories/confirm-delete?kind=repository&repo={{urlquery .Name}}">Удалить</a>
     </div>
   </div>
 
-  <h4>Проверки <a class="small-link" href="/repositories/checks/new?repo={{urlquery $repoName}}">+ добавить проверку</a></h4>
+  <div class="section-head">
+    <h4>Проверки <a class="small-link" href="/repositories/checks/new?repo={{urlquery $repoName}}">+ добавить проверку</a></h4>
+  </div>
   {{if .Checks}}
+  <div class="table-wrap">
   <table>
     <thead><tr><th>Имя</th><th>Тип</th><th>Context</th><th>Целевые ветки</th><th>Статус</th><th>Действия</th></tr></thead>
     <tbody>
     {{range .Checks}}
       <tr>
-        <td>{{.Name}}</td>
-        <td>{{.Type}}</td>
+        <td><strong>{{.Name}}</strong></td>
+        <td><code>{{.Type}}</code></td>
         <td>{{if .Context}}{{.Context}}{{else}}—{{end}}</td>
         <td>{{join .TargetBranches ", "}}</td>
-        <td>{{if .IsEnabled}}включена{{else}}отключена{{end}}</td>
-        <td class="actions">
-          <a href="/repositories/checks/edit?repo={{urlquery $repoName}}&name={{urlquery .Name}}">Изменить</a>
-          <form method="post" action="/repositories/toggle" class="inline-form">
-            <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-            <input type="hidden" name="base_hash" value="{{$.BaseHash}}">
-            <input type="hidden" name="kind" value="check">
-            <input type="hidden" name="repo" value="{{$repoName}}">
-            <input type="hidden" name="name" value="{{.Name}}">
-            <button type="submit">{{if .IsEnabled}}Отключить{{else}}Включить{{end}}</button>
-          </form>
-          <a href="/repositories/confirm-delete?kind=check&repo={{urlquery $repoName}}&name={{urlquery .Name}}">Удалить</a>
+        <td><span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включена{{else}}отключена{{end}}</span></td>
+        <td>
+          <div class="actions">
+            <a class="btn btn-ghost btn-sm" href="/repositories/checks/edit?repo={{urlquery $repoName}}&name={{urlquery .Name}}">Изменить</a>
+            <form method="post" action="/repositories/toggle" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+              <input type="hidden" name="base_hash" value="{{$.BaseHash}}">
+              <input type="hidden" name="kind" value="check">
+              <input type="hidden" name="repo" value="{{$repoName}}">
+              <input type="hidden" name="name" value="{{.Name}}">
+              <button type="submit" class="btn btn-ghost btn-sm">{{if .IsEnabled}}Отключить{{else}}Включить{{end}}</button>
+            </form>
+            <a class="btn btn-danger-ghost btn-sm" href="/repositories/confirm-delete?kind=check&repo={{urlquery $repoName}}&name={{urlquery .Name}}">Удалить</a>
+          </div>
         </td>
       </tr>
     {{end}}
     </tbody>
   </table>
+  </div>
   {{else}}
-  <p>Проверок нет.</p>
+  <div class="empty-state">Проверок нет.</div>
   {{end}}
 
-  <h4>Триггеры <a class="small-link" href="/repositories/triggers/new?repo={{urlquery $repoName}}">+ добавить триггер</a></h4>
+  <div class="section-head">
+    <h4>Триггеры <a class="small-link" href="/repositories/triggers/new?repo={{urlquery $repoName}}">+ добавить триггер</a></h4>
+  </div>
   {{if .Triggers}}
+  <div class="table-wrap">
   <table>
     <thead><tr><th>Имя</th><th>Тип</th><th>События</th><th>Целевые ветки</th><th>Статус</th><th>Действия</th></tr></thead>
     <tbody>
     {{range .Triggers}}
       <tr>
-        <td>{{.Name}}</td>
-        <td>{{.Type}}</td>
+        <td><strong>{{.Name}}</strong></td>
+        <td><code>{{.Type}}</code></td>
         <td>{{join .Events ", "}}</td>
         <td>{{join .TargetBranches ", "}}</td>
-        <td>{{if .IsEnabled}}включён{{else}}отключён{{end}}</td>
-        <td class="actions">
-          <a href="/repositories/triggers/edit?repo={{urlquery $repoName}}&name={{urlquery .Name}}">Изменить</a>
-          <form method="post" action="/repositories/toggle" class="inline-form">
-            <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
-            <input type="hidden" name="base_hash" value="{{$.BaseHash}}">
-            <input type="hidden" name="kind" value="trigger">
-            <input type="hidden" name="repo" value="{{$repoName}}">
-            <input type="hidden" name="name" value="{{.Name}}">
-            <button type="submit">{{if .IsEnabled}}Отключить{{else}}Включить{{end}}</button>
-          </form>
-          <a href="/repositories/confirm-delete?kind=trigger&repo={{urlquery $repoName}}&name={{urlquery .Name}}">Удалить</a>
+        <td><span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включён{{else}}отключён{{end}}</span></td>
+        <td>
+          <div class="actions">
+            <a class="btn btn-ghost btn-sm" href="/repositories/triggers/edit?repo={{urlquery $repoName}}&name={{urlquery .Name}}">Изменить</a>
+            <form method="post" action="/repositories/toggle" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+              <input type="hidden" name="base_hash" value="{{$.BaseHash}}">
+              <input type="hidden" name="kind" value="trigger">
+              <input type="hidden" name="repo" value="{{$repoName}}">
+              <input type="hidden" name="name" value="{{.Name}}">
+              <button type="submit" class="btn btn-ghost btn-sm">{{if .IsEnabled}}Отключить{{else}}Включить{{end}}</button>
+            </form>
+            <a class="btn btn-danger-ghost btn-sm" href="/repositories/confirm-delete?kind=trigger&repo={{urlquery $repoName}}&name={{urlquery .Name}}">Удалить</a>
+          </div>
         </td>
       </tr>
     {{end}}
     </tbody>
   </table>
+  </div>
   {{else}}
-  <p>Триггеров нет.</p>
+  <div class="empty-state">Триггеров нет.</div>
   {{end}}
 </section>
 {{end}}
 {{else}}
-<p>Правила репозиториев не настроены. <a href="/repositories/new">Добавить репозиторий</a>.</p>
+<div class="empty-state">Правила репозиториев не настроены. <a href="/repositories/new">Добавить репозиторий</a>.</div>
 {{end}}
 {{end}}

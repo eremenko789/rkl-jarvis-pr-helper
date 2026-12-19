@@ -1,14 +1,14 @@
 {{define "content"}}
-<section class="card narrow">
-  <h2>Вход в панель администрирования</h2>
-  <form method="post" action="/login" class="stack">
-    <label>Логин
-      <input type="text" name="username" autocomplete="username" required>
-    </label>
-    <label>Пароль
-      <input type="password" name="password" autocomplete="current-password" required>
-    </label>
-    <button type="submit">Войти</button>
-  </form>
-</section>
+<div class="eyebrow">Администрирование</div>
+<h1>Вход в панель</h1>
+<p class="page-lead">Управление правилами репозиториев, историей вебхуков и статистикой сервиса.</p>
+<form method="post" action="/login" class="stack">
+  <label>Логин
+    <input type="text" name="username" autocomplete="username" placeholder="Введите логин" required>
+  </label>
+  <label>Пароль
+    <input type="password" name="password" autocomplete="current-password" placeholder="Введите пароль" required>
+  </label>
+  <button type="submit" class="btn btn-primary">Войти</button>
+</form>
 {{end}}

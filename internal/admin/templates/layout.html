@@ -3,35 +3,98 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}}</title>
+<title>{{.Title}} — Redkit Lab Webhook Admin</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/admin.css">
 {{if .Username}}<script src="/static/htmx.min.js" defer></script><script src="/static/app.js" defer></script>{{end}}
 </head>
-<body>
-<header class="topbar">
-  <div class="brand"><a href="/">Webhook Admin</a></div>
-  {{if .Username}}
-  <nav>
-    <a href="/" class="{{if eq .Active "config"}}active{{end}}">Конфигурация</a>
-    <a href="/repositories" class="{{if eq .Active "repositories"}}active{{end}}">Репозитории и правила</a>
-    <a href="/catalog" class="{{if eq .Active "catalog"}}active{{end}}">Каталог Gitea</a>
-    <a href="/history" class="{{if eq .Active "history"}}active{{end}}">История</a>
-    <a href="/statistics" class="{{if eq .Active "statistics"}}active{{end}}">Статистика</a>
-    <a href="/backups" class="{{if eq .Active "backups"}}active{{end}}">Бэкапы</a>
-  </nav>
-  <div class="userbox">
-    <span>{{.Username}}</span>
-    <form method="post" action="/logout" class="inline-form">
-      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-      <button type="submit" class="secondary">Выйти</button>
-    </form>
+<body class="{{if .Username}}app-body{{else}}auth-body{{end}}">
+{{if .Username}}
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">R</span>
+      <span class="brand-text"><strong>REDKIT LAB</strong><span>Webhook Admin</span></span>
+    </a>
+    <div class="nav-label">Управление</div>
+    <nav class="nav" aria-label="Основная навигация">
+      <a href="/" class="{{if eq .Active "config"}}active{{end}}"{{if eq .Active "config"}} aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+        <span>Конфигурация</span>
+      </a>
+      <a href="/repositories" class="{{if eq .Active "repositories"}}active{{end}}"{{if eq .Active "repositories"}} aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H10l2 2h5.5A2.5 2.5 0 0 1 20 8.5v7A2.5 2.5 0 0 1 17.5 18h-11A2.5 2.5 0 0 1 4 15.5v-9Z"/><path d="M8 11h8M8 14h5"/></svg>
+        <span>Репозитории и правила</span>
+      </a>
+      <a href="/catalog" class="{{if eq .Active "catalog"}}active{{end}}"{{if eq .Active "catalog"}} aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5M3 17l9 5 9-5"/></svg>
+        <span>Каталог Gitea</span>
+      </a>
+      <a href="/history" class="{{if eq .Active "history"}}active{{end}}"{{if eq .Active "history"}} aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+        <span>История</span>
+      </a>
+      <a href="/statistics" class="{{if eq .Active "statistics"}}active{{end}}"{{if eq .Active "statistics"}} aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+        <span>Статистика</span>
+      </a>
+      <a href="/backups" class="{{if eq .Active "backups"}}active{{end}}"{{if eq .Active "backups"}} aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3 5 6v5c0 4.6 3 8 7 10 4-2 7-5.4 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        <span>Бэкапы</span>
+      </a>
+    </nav>
+    <div class="sidebar-card">
+      <span class="eyebrow">Платформа</span>
+      <strong>Webhook Service</strong>
+      <span>Gitea → Jenkins</span>
+      <span class="status-line"><i class="status-dot"></i>Панель активна</span>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-context">
+        <span>Панель администрирования</span>
+        <span class="slash">/</span>
+        <span class="topbar-current">{{.Title}}</span>
+      </div>
+      <div class="userbox">
+        <span class="avatar" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-3.5 3.4-5.5 7-5.5s6.3 2 7 5.5"/></svg>
+        </span>
+        <span class="user-meta">
+          <span class="user-name">{{.Username}}</span>
+          <span class="user-role">Администратор</span>
+        </span>
+        <form method="post" action="/logout" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+          <button type="submit" class="btn btn-ghost btn-sm">Выйти</button>
+        </form>
+      </div>
+    </header>
+    <main class="content">
+      {{if .Flash}}<div class="flash" role="status">{{.Flash}}</div>{{end}}
+      {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+      {{template "content" .}}
+    </main>
   </div>
-  {{end}}
-</header>
-<main class="content">
-{{if .Flash}}<div class="flash">{{.Flash}}</div>{{end}}
-{{if .Error}}<div class="error">{{.Error}}</div>{{end}}
-{{template "content" .}}
-</main>
+</div>
+{{else}}
+<div class="auth-shell">
+  <div class="auth-container">
+    <div class="auth-brand">
+      <span class="brand">
+        <span class="brand-mark" aria-hidden="true">R</span>
+        <span class="brand-text"><strong>REDKIT LAB</strong><span>Webhook Admin</span></span>
+      </span>
+    </div>
+    <div class="auth-card">
+      {{if .Error}}<div class="error" role="alert">{{.Error}}</div>{{end}}
+      {{if .Flash}}<div class="flash" role="status">{{.Flash}}</div>{{end}}
+      {{template "content" .}}
+    </div>
+    <p class="auth-footer">Redkit Lab · промышленная автоматизация Gitea → Jenkins</p>
+  </div>
+</div>
+{{end}}
 </body>
 </html>{{end}}
