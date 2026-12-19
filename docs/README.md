@@ -28,8 +28,9 @@
 | [configuration](../openspec/specs/configuration/spec.md) | Загрузка и валидация конфигурации, правила проверок и триггеров |
 | [service-cli](../openspec/specs/service-cli/spec.md) | Команды `run` и `check`, флаги, вывод и коды возврата |
 | [webhook-http-api](../openspec/specs/webhook-http-api/spec.md) | HTTP-эндпоинты, подпись вебхука, формат события |
-| [service-metrics](../openspec/changes/add-metrics-endpoint/specs/service-metrics/spec.md) | Эндпоинт `/metrics`: OpenMetrics, опциональная bearer-авторизация, состав метрик |
+| [service-metrics](../openspec/specs/service-metrics/spec.md) | Эндпоинт `/metrics`: OpenMetrics, опциональная bearer-авторизация, состав метрик |
 | [event-processing](../openspec/specs/event-processing/spec.md) | Очередь, воркеры, порядок обработки события и номера PR |
+| [repository-triggers](../openspec/specs/repository-triggers/spec.md) | Применимость, типы и изоляция ошибок триггеров репозитория |
 | [pull-request-checks](../openspec/specs/pull-request-checks/spec.md) | Выбор правил, публикация статусов и запросы к Gitea |
 | [jenkins-job-notifications](../openspec/specs/jenkins-job-notifications/spec.md) | Поиск задачи Jenkins и комментарии в PR |
 | [file-blacklist-check](../openspec/specs/file-blacklist-check/spec.md) | Проверка `file_blacklist` |
