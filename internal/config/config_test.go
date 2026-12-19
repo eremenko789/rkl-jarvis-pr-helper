@@ -1700,3 +1700,88 @@ repositories:
 		t.Fatalf("expected nil config on unknown fields, got %+v", cfg)
 	}
 }
+
+func TestLoad_MetricsAuthToken(t *testing.T) {
+	baseConfig := `
+jenkins:
+  base_url: "https://jenkins.example.com"
+gitea:
+  base_url: "https://gitea.example.com"
+  token: "secret"
+repositories: []
+`
+	tests := []struct {
+		name      string
+		extra     string
+		wantToken string
+		wantErr   bool
+		errPart   string
+	}{
+		{
+			name:      "missing section disables auth",
+			extra:     "",
+			wantToken: "",
+		},
+		{
+			name:      "empty auth_token disables auth",
+			extra:     "metrics:\n  auth_token: \"\"\n",
+			wantToken: "",
+		},
+		{
+			name:      "auth_token with surrounding whitespace rejected",
+			extra:     "metrics:\n  auth_token: \"  keep-me  \"\n",
+			wantErr:   true,
+			errPart:   "must not contain leading or trailing whitespace",
+		},
+		{
+			name:      "non-empty auth_token without whitespace",
+			extra:     "metrics:\n  auth_token: \"secret-token_123\"\n",
+			wantToken: "secret-token_123",
+		},
+		{
+			name:    "unknown field in metrics rejected",
+			extra:   "metrics:\n  auth_token: \"tok\"\n  unknown_field: true\n",
+			wantErr: true,
+			errPart: "unknown_field",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte(baseConfig+tt.extra), 0o600); err != nil {
+				t.Fatalf("failed to write config: %v", err)
+			}
+			cfg, err := config.Load(path)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got config %+v", cfg)
+				}
+				if tt.errPart != "" && !strings.Contains(err.Error(), tt.errPart) {
+					t.Fatalf("expected error containing %q, got %v", tt.errPart, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if cfg.Metrics.AuthToken != tt.wantToken {
+				t.Fatalf("Metrics.AuthToken = %q, want %q", cfg.Metrics.AuthToken, tt.wantToken)
+			}
+		})
+	}
+}
+
+func TestValidate_MetricsAuthTokenWhitespace(t *testing.T) {
+	for _, token := range []string{" leading", "trailing ", " both "} {
+		cfg := &config.Config{
+			Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
+			Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
+			Metrics: config.MetricsConfig{AuthToken: token},
+		}
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), "must not contain leading or trailing whitespace") {
+			t.Fatalf("token %q: expected whitespace error, got %v", token, err)
+		}
+	}
+}

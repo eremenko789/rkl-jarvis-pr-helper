@@ -38,7 +38,7 @@ go run ./cmd/webhook-service check -config config.yaml
 
 ## Docker и Docker Compose
 
-- `Dockerfile`: многоэтапная сборка на `golang:1.25`, образ на `ubuntu:noble`; бинарник запускается с `/etc/webhook/config.yaml` и флагом `--debug`.
+- `Dockerfile`: многоэтапная сборка на `golang:1.27.5`, образ на `ubuntu:noble`; бинарник запускается с `/etc/webhook/config.yaml` и флагом `--debug`.
 - Сборка образа: `make docker-build` или `docker build -t gitea-jenkins-webhook .`.
 - `docker-compose.yml` монтирует `./config.yaml` в `/etc/webhook/config.yaml` и публикует порт `8081:8081`; в конфиге при этом должно быть `server.listen_addr: ":8081"`.
 - `make docker-run` собирает образ и запускает контейнер с `config.example.yaml` (подробности — в `makefiles/docker.mk`).

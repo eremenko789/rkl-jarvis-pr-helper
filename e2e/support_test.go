@@ -62,6 +62,8 @@ type Scenario struct {
 	GiteaTitle   string           `json:"giteaTitle,omitempty"`
 	JenkinsURL   string           `json:"jenkinsUrl,omitempty"`
 	JenkinsTitle string           `json:"jenkinsTitle,omitempty"`
+	GrafanaURL   string           `json:"grafanaUrl,omitempty"`
+	GrafanaTitle string           `json:"grafanaTitle,omitempty"`
 }
 
 // ScenarioCheck — одна проверка внутри сценария.
@@ -86,6 +88,7 @@ type Results struct {
 	WebhookURL  string     `json:"webhookUrl"`
 	GiteaURL    string     `json:"giteaUrl"`
 	JenkinsURL  string     `json:"jenkinsUrl"`
+	GrafanaURL  string     `json:"grafanaUrl"`
 	Total       int        `json:"total"`
 	Passed      int        `json:"passed"`
 	Failed      int        `json:"failed"`
@@ -124,6 +127,7 @@ func writeResults() error {
 		WebhookURL:  env.WebhookURL,
 		GiteaURL:    env.GiteaURL,
 		JenkinsURL:  env.JenkinsURL,
+		GrafanaURL:  env.GrafanaURL,
 		Total:       len(items),
 		Passed:      passed,
 		Failed:      failed,
@@ -150,6 +154,11 @@ type e2eEnv struct {
 	WebhookURL       string
 	WebhookTargetURL string
 	WebhookSecret    string
+	MetricsToken     string
+	PrometheusURL    string
+	GrafanaURL       string
+	GrafanaUser      string
+	GrafanaPassword  string
 	ResultsPath      string
 }
 
@@ -164,6 +173,11 @@ func loadEnv() e2eEnv {
 		WebhookURL:       strings.TrimRight(envOr("WEBHOOK_URL", "http://localhost:18081"), "/"),
 		WebhookTargetURL: envOr("E2E_WEBHOOK_TARGET_URL", "http://webhook-service:8080/webhook"),
 		WebhookSecret:    envOr("E2E_WEBHOOK_SECRET", "e2e-webhook-secret"),
+		MetricsToken:     envOr("E2E_METRICS_TOKEN", "e2e-metrics-token"),
+		PrometheusURL:    strings.TrimRight(envOr("PROMETHEUS_URL", "http://localhost:9090"), "/"),
+		GrafanaURL:       strings.TrimRight(envOr("GRAFANA_URL", "http://localhost:3001"), "/"),
+		GrafanaUser:      envOr("GRAFANA_USER", "admin"),
+		GrafanaPassword:  envOr("GRAFANA_PASSWORD", "admin"),
 		ResultsPath:      envOr("E2E_RESULTS", filepath.Join("reports", "results.json")),
 	}
 }
@@ -1015,4 +1029,66 @@ func (f *fixture) giteaPRURL(repo string, prNumber int64) string {
 
 func (f *fixture) jenkinsJobURL(jobName string) string {
 	return fmt.Sprintf("%s/job/%s/", f.env.JenkinsURL, jobName)
+}
+
+type prometheusQueryResult struct {
+	Metric map[string]string `json:"metric"`
+	Value  []any             `json:"value"`
+}
+
+func prometheusResultValue(result prometheusQueryResult) string {
+	if len(result.Value) < 2 {
+		return ""
+	}
+	if value, ok := result.Value[1].(string); ok {
+		return value
+	}
+	return fmt.Sprint(result.Value[1])
+}
+
+type prometheusQueryResponse struct {
+	Status string `json:"status"`
+	Data   struct {
+		ResultType string                  `json:"resultType"`
+		Result     []prometheusQueryResult `json:"result"`
+	} `json:"data"`
+}
+
+func prometheusQuery(client *http.Client, baseURL, query string) ([]prometheusQueryResult, error) {
+	u := baseURL + "/api/v1/query?query=" + url.QueryEscape(query)
+	resp, err := client.Get(u)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("prometheus query status %s: %s", resp.Status, truncateForError(body))
+	}
+	var out prometheusQueryResponse
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("decode prometheus query response: %w", err)
+	}
+	if out.Status != "success" {
+		return nil, fmt.Errorf("prometheus query not successful: %s", truncateForError(body))
+	}
+	return out.Data.Result, nil
+}
+
+func grafanaAPIRequest(client *http.Client, method, baseURL, path, user, password string) (int, []byte, error) {
+	req, err := http.NewRequest(method, baseURL+path, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.SetBasicAuth(user, password)
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, data, err
 }

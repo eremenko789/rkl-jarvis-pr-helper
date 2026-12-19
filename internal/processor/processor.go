@@ -17,6 +17,7 @@ import (
 	"github.com/example/gitea-jenkins-webhook/internal/gitea"
 	"github.com/example/gitea-jenkins-webhook/internal/jenkins"
 	"github.com/example/gitea-jenkins-webhook/internal/jobpattern"
+	"github.com/example/gitea-jenkins-webhook/internal/metrics"
 	"github.com/example/gitea-jenkins-webhook/internal/triggers"
 	"github.com/example/gitea-jenkins-webhook/pkg/webhook"
 )
@@ -35,6 +36,16 @@ type GiteaClient interface {
 	CreateCommitStatus(ctx context.Context, repoFullName, sha string, status gitea.CommitStatus) error
 }
 
+// Option изменяет настройки создаваемого процессора.
+type Option func(*Processor)
+
+// WithMetrics передаёт процессору экземпляр метрик для учёта обработки событий.
+func WithMetrics(m *metrics.Metrics) Option {
+	return func(p *Processor) {
+		p.metrics = m
+	}
+}
+
 // Processor обрабатывает события pull request из Gitea, ожидает появления соответствующих
 // задач в Jenkins и публикует комментарии с результатами в Gitea.
 type Processor struct {
@@ -42,6 +53,7 @@ type Processor struct {
 	log     *slog.Logger
 	jc      JenkinsClient
 	gc      GiteaClient
+	metrics *metrics.Metrics
 	queue   chan webhook.PullRequestEvent
 	wg      sync.WaitGroup
 	started bool
@@ -50,17 +62,28 @@ type Processor struct {
 
 // New создает новый процессор событий с указанной конфигурацией и клиентами.
 // Если logger равен nil, используется логгер по умолчанию.
-func New(cfg *config.Config, jc JenkinsClient, gc GiteaClient, logger *slog.Logger) *Processor {
+func New(cfg *config.Config, jc JenkinsClient, gc GiteaClient, logger *slog.Logger, opts ...Option) *Processor {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Processor{
+	p := &Processor{
 		cfg:   cfg,
 		log:   logger,
 		jc:    jc,
 		gc:    gc,
 		queue: make(chan webhook.PullRequestEvent, cfg.Server.QueueSize),
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(p)
+		}
+	}
+	return p
+}
+
+// QueueLength возвращает текущее число событий в очереди.
+func (p *Processor) QueueLength() int {
+	return len(p.queue)
 }
 
 // Start запускает процессор, создавая пул воркеров для обработки событий.
@@ -136,7 +159,9 @@ func (p *Processor) worker(id int) {
 			"worker_id", id,
 			"repo", evt.Repository.FullName,
 			"pr_number", evt.PullRequest.Number)
-		p.processEvent(context.Background(), evt)
+		start := time.Now()
+		result := p.processEvent(context.Background(), evt)
+		p.metrics.ObserveEventProcessing(result, time.Since(start))
 	}
 }
 
@@ -144,7 +169,7 @@ func (p *Processor) worker(id int) {
 // - проверяет наличие правила репозитория
 // - выполняет проверки этого репозитория и публикует статус коммита
 // - выполняет применимые триггеры репозитория в порядке объявления
-func (p *Processor) processEvent(ctx context.Context, evt webhook.PullRequestEvent) {
+func (p *Processor) processEvent(ctx context.Context, evt webhook.PullRequestEvent) string {
 	p.log.Debug("processing event",
 		"action", evt.Action,
 		"repo", evt.Repository.FullName,
@@ -153,19 +178,20 @@ func (p *Processor) processEvent(ctx context.Context, evt webhook.PullRequestEve
 
 	if evt.Repository.FullName == "" {
 		p.log.Warn("event missing repository", "event", evt)
-		return
+		return metrics.ResultIgnored
 	}
 
 	rule, ok := p.cfg.GetRepositoryRule(evt.Repository.FullName)
 	if !ok {
 		p.log.Info("repository not configured, skipping", "repo", evt.Repository.FullName)
-		return
+		return metrics.ResultIgnored
 	}
 
 	prNumber := p.effectivePullRequestNumber(evt)
 
 	p.runChecks(ctx, evt, rule, prNumber)
 	p.runTriggers(ctx, evt, rule, prNumber)
+	return metrics.ResultProcessed
 }
 
 // runTriggers выполняет применимые к событию триггеры репозитория в порядке объявления.

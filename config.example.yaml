@@ -18,6 +18,13 @@ gitea:
   token: "gitea-personal-access-token"
   insecure_skip_verify: false  # Установите true для игнорирования некорректных SSL-сертификатов
 
+# Необязательная секция настроек эндпоинта GET /metrics.
+metrics:
+  # Пустое или отсутствующее значение отключает авторизацию /metrics.
+  # Непустое значение требует заголовок Authorization: Bearer <auth_token>.
+  # Пробелы в начале или конце значения не допускаются.
+  auth_token: ""
+
 repositories:
   - name: "org/repo-one"
     # Необязательный список триггеров этого репозитория.

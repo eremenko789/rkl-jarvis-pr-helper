@@ -4,13 +4,13 @@
 
 См. `proposal.md` — Why и `specs/service-metrics/spec.md` — требования. Текущее состояние, влияющее на решение:
 
-- `go.mod`: `go 1.22.2`, единственная зависимость — `gopkg.in/yaml.v3`; CI (`.github/workflows/ci.yml`) использует Go 1.22 и собирает бинарник под `linux/386`, `linux/amd64`, `linux/arm`, `linux/arm64`.
+- `go.mod`: `go 1.27.5`, единственная зависимость — `gopkg.in/yaml.v3`; CI (`.github/workflows/ci.yml`) использует Go 1.27.5 и собирает бинарник под `linux/386`, `linux/amd64`, `linux/arm`, `linux/arm64`.
 - `internal/server/server.go`: `http.NewServeMux()` с маршрутами `GET /health` и `POST /webhook`; `handleWebhook` завершает запрос в шести точках: `400 unsupported event`, `400 failed to read body`, `401 invalid signature`, `400 invalid payload`, `503 service unavailable` и `202 Accepted`. Метрик нет, различать причины `400` по HTTP-статусу нельзя.
 - `internal/processor/processor.go`: буферизованный канал `queue` ёмкостью `server.queue_size`, пул из `server.worker_pool_size` воркеров; `processEvent` либо сразу выходит при пустом или незарегистрированном репозитории, либо выполняет проверки и триггеры (их ошибки логируются внутри и не возвращаются). Длительность обработки и её исход нигде не агрегируются.
 - `cmd/webhook-service/run.go`: создаёт `processor.New(cfg, jClient, gClient, logger)` и `server.New(cfg, proc, logger)`.
 - В тестах `processor.New` вызывается 81 раз (включая 10 вызовов в `internal/server/server_test.go`), а внутренний `New(...)` сервера — 10 раз в `internal/server/server_test.go`; менять сигнатуры ломающим образом нежелательно.
 - `internal/config/config.go`: конфигурация разбирается с `KnownFields(true)` (`config.go:240-244`), поэтому новый ключ требует добавления поля в структуру, а неизвестные ключи отклоняются автоматически. Секции верхнего уровня: `server`, `jenkins`, `gitea`, `repositories`; настроек метрик нет.
-- `github.com/prometheus/client_golang` — официальная библиотека Prometheus для Go. Последняя версия с требованием `go 1.22` в `go.mod` — `v1.22.0` (`v1.23.0` требует `go 1.23.0`, `main` — `go 1.26.0`).
+- `github.com/prometheus/client_golang` — официальная библиотека Prometheus для Go. Зафиксирована версия `v1.22.0`, совместимая с требованиями проекта и целями сборки CI.
 
 ## Goals / Non-Goals
 
@@ -34,7 +34,7 @@
 
 ### 1. Библиотека и способ экспозиции
 
-Добавляется `github.com/prometheus/client_golang v1.22.0` (совместима с `go 1.22.2` проекта). Используются:
+Добавляется `github.com/prometheus/client_golang v1.22.0` (совместима с `go 1.27.5` проекта). Используются:
 - `prometheus.NewRegistry()` — собственный реестр процесса;
 - `prometheus.NewCounterVec`, `NewHistogramVec`, `NewGauge`, `NewGaugeFunc` — метрики сервиса;
 - `collectors.NewGoCollector()` и `collectors.NewProcessCollector(collectors.ProcessCollectorOpts{})` — стандартные метрики;
@@ -147,7 +147,7 @@ metrics:
 
 ## Risks / Trade-offs
 
-- [Новая транзитивная зависимость: `client_golang` тянет `prometheus/common`, `client_model`, `procfs`, `protobuf`, `x/sys` и др.] → версия зафиксирована `v1.22.0` под Go 1.22; сборка под все цели CI (`linux/386`, `amd64`, `arm`, `arm64`) проверяется в задачах; при обновлении Go-версии зависимость можно поднять.
+- [Новая транзитивная зависимость: `client_golang` тянет `prometheus/common`, `client_model`, `procfs`, `protobuf`, `x/sys` и др.] → версия зафиксирована `v1.22.0`; сборка под все цели CI (`linux/386`, `amd64`, `arm`, `arm64`) проверяется в задачах; при необходимости зависимость можно поднять.
 - [`/metrics` по умолчанию доступен без авторизации на том же `listen_addr`, что и вебхуки (по умолчанию `:8080`)] → оператор включает `metrics.auth_token` для защиты; метки и тело не содержат секретов, токенов и пользовательских данных; доступ также рекомендуется ограничивать сетевой политикой/обратным прокси.
 - [Bearer-токен передаётся по HTTP, если сервис не за TLS; токен хранится в YAML-файле конфигурации] → использовать TLS на обратном прокси и ограничить права на файл конфигурации; один токен без ротации — сознательное упрощение этапа; при компрометации токен меняется правкой конфигурации и перезапуском.
 - [Разный ответ при отключённой и включённой авторизации (200 против 401) позволяет определить, включена ли защита] → это неизбежное свойство опциональной авторизации и не раскрывает секретов; при необходимости защиты от перебора добавить rate limiting и несколько токенов отдельным изменением.

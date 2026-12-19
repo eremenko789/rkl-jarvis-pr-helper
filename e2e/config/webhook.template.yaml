@@ -17,6 +17,9 @@ gitea:
   token: "${GITEA_TOKEN}"
   insecure_skip_verify: false
 
+metrics:
+  auth_token: "e2e-metrics-token"
+
 repositories:
   - name: "e2e/demo"
     triggers:

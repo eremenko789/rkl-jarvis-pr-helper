@@ -1,6 +1,6 @@
 # Локальный E2E-стенд Gitea + Jenkins
 
-Стенд поднимает в Docker Compose настоящие Gitea и Jenkins, сервис `webhook-service` и init-контейнер, затем прогоняет end-to-end сценарии и формирует отчёт в Markdown и PDF со скриншотами.
+Стенд поднимает в Docker Compose настоящие Gitea и Jenkins, сервис `webhook-service`, Prometheus, Grafana и init-контейнер, затем прогоняет end-to-end сценарии и формирует отчёт в Markdown и PDF со скриншотами.
 
 ## Запуск
 
@@ -18,9 +18,11 @@ make e2e
 |--------|--------------|----------------|
 | Gitea | http://localhost:3000 | `e2e` / `e2e-password` |
 | Jenkins | http://localhost:8080 | `admin` / `admin` |
-| webhook-service | http://localhost:18081 | `/health`, `/webhook` |
+| Prometheus | http://localhost:9090 | без авторизации |
+| Grafana | http://localhost:3001 | `admin` / `admin` |
+| webhook-service | http://localhost:18081 | `/health`, `/webhook`, `/metrics` (Bearer-токен) |
 
-Внутри сети Docker: `webhook-service` обращается к `http://gitea:3000/api/v1` и `http://jenkins:8080`; Gitea отправляет вебхуки на `http://webhook-service:8080/webhook`.
+Внутри сети Docker: `webhook-service` обращается к `http://gitea:3000/api/v1` и `http://jenkins:8080`; Gitea отправляет вебхуки на `http://webhook-service:8080/webhook`; Prometheus скрейпит `http://webhook-service:8080/metrics` с bearer-токеном; Grafana использует datasource `http://prometheus:9090`.
 
 ## Артефакты
 
@@ -28,7 +30,7 @@ make e2e
 
 - `e2e-report.md` — отчёт со сводкой, проверками, статусами, комментариями и скриншотами;
 - `e2e-report.pdf` — тот же отчёт в PDF (A4);
-- `screenshots/` — скриншоты страниц PR в Gitea и задач Jenkins;
+- `screenshots/` — скриншоты страниц PR в Gitea, задач Jenkins и загруженного дашборда Grafana;
 - `results.json` — результаты сценариев для генератора отчёта.
 
 ## Команды Makefile
@@ -59,13 +61,19 @@ make e2e
 | `JENKINS_PASSWORD` | `admin` | Пароль/токен Jenkins. |
 | `E2E_WEBHOOK_TARGET_URL` | `http://webhook-service:8080/webhook` | URL вебхука в сети Docker. |
 | `E2E_WEBHOOK_SECRET` | `e2e-webhook-secret` | HMAC-секрет вебхука. |
+| `E2E_METRICS_TOKEN` | `e2e-metrics-token` | Bearer-токен для `GET /metrics`; должен совпадать с `metrics.auth_token` в конфигурации стенда. |
+| `PROMETHEUS_URL` | `http://localhost:9090` | URL Prometheus на хосте для E2E-проверки скрейпа. |
+| `GRAFANA_URL` | `http://localhost:3001` | URL Grafana на хосте для проверки дашборда и скриншота. |
+| `GRAFANA_USER` | `admin` | Пользователь Grafana. |
+| `GRAFANA_PASSWORD` | `admin` | Пароль Grafana. |
 | `E2E_RESULTS` | `reports/results.json` (относительно `e2e/`) | Файл результатов тестов. |
 | `E2E_REPORT_DIR` | каталог `results.json` | Каталог отчёта и скриншотов. |
 
 ## Примечания
 
-- Сценарии покрывают все типы проверок, событие `synchronized`, выбор события триггерами (`opened`/`reopened`) и таймаут Jenkins; состав и ожидания — в `e2e/e2e_test.go`.
+- Сценарии покрывают все типы проверок, событие `synchronized`, выбор события триггерами (`opened`/`reopened`), таймаут Jenkins, доступ к `/metrics` (401 без токена, OpenMetrics с bearer-токеном) и загрузку дашборда Grafana с активным скрейпом Prometheus; состав и ожидания — в `e2e/e2e_test.go`.
 - Ветки и файлы в сценариях имеют уникальный суффикс запуска, поэтому тесты можно повторять на том же стенде без очистки томов.
-- Стенд описан в `e2e/docker-compose.yml`; конфигурация сервиса — в `e2e/config/webhook.template.yaml`; токен Gitea создаётся `e2e/init/init.sh` один раз и хранится в томе.
+- Стенд описан в `e2e/docker-compose.yml`; конфигурация сервиса — в `e2e/config/webhook.template.yaml`; токен Gitea создаётся `e2e/init/init.sh` один раз и хранится в томе. Токен `/metrics` в стенде задан в `metrics.auth_token` шаблона (`e2e-metrics-token`).
+- Провижининг Grafana и конфигурация Prometheus — в `e2e/grafana/provisioning/` и `e2e/prometheus/prometheus.yml`; шаблон дашборда — `grafana/dashboard.json` (правило его синхронизации с метриками — в `AGENTS.md`).
 - Для чистого старта: `make e2e-clean`, затем `make e2e-up`.
 - `webhook-service` в стенде использует локально собранный бинарник под архитектуру хоста.
