@@ -3,7 +3,10 @@
 package e2e
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -545,4 +548,203 @@ func TestE2E_TriggerEventSelectionReopened(t *testing.T) {
 		"1 комментарий reopened-триггера", fmt.Sprintf("%d комментариев", reopenedCount))
 
 	fx.captureFinalState(t, sc, repoDemo, pr.Number, pr.Head.SHA)
+}
+
+// TestE2E_MetricsEndpoint проверяет эндпоинт /metrics в стенде:
+// запрос без токена получает 401 с WWW-Authenticate: Bearer, с валидным
+// Bearer-токеном — OpenMetrics-экспозицию с базовыми метриками и без секретов.
+func TestE2E_MetricsEndpoint(t *testing.T) {
+	fx := mustFixture(t)
+	sc := newScenario(
+		"metrics-endpoint",
+		"GET /metrics без заголовка Authorization возвращает 401 с WWW-Authenticate: Bearer, с bearer-токеном — 200 OpenMetrics с базовыми метриками без секретов в теле.",
+	)
+	t.Cleanup(func() { sc.finish(t) })
+
+	env := fx.env
+	client := &http.Client{Timeout: 10 * time.Second}
+	metricsURL := env.WebhookURL + "/metrics"
+
+	// Запрос без заголовка Authorization.
+	resp, err := client.Get(metricsURL)
+	sc.requireNoError(t, "GET /metrics без Authorization", err)
+	unauthBody, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	sc.requireNoError(t, "прочитать тело 401 ответа /metrics", err)
+	sc.check(t, "GET /metrics без токена: статус 401", resp.StatusCode == http.StatusUnauthorized,
+		"401", fmt.Sprintf("%d", resp.StatusCode))
+	sc.check(t, "GET /metrics без токена: WWW-Authenticate Bearer",
+		strings.Contains(resp.Header.Get("WWW-Authenticate"), "Bearer"),
+		"WWW-Authenticate содержит Bearer", resp.Header.Get("WWW-Authenticate"))
+	sc.check(t, "401 тело не содержит метрик",
+		!strings.Contains(string(unauthBody), "webhook_service_") && !strings.Contains(string(unauthBody), "# EOF"),
+		"тело без экспозиции метрик", truncateForError(unauthBody))
+
+	// Запрос с валидным Bearer-токеном.
+	req, err := http.NewRequest(http.MethodGet, metricsURL, nil)
+	sc.requireNoError(t, "создать запрос GET /metrics с токеном", err)
+	req.Header.Set("Authorization", "Bearer "+env.MetricsToken)
+	resp, err = client.Do(req)
+	sc.requireNoError(t, "GET /metrics с Authorization", err)
+	metricsBody, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	sc.requireNoError(t, "прочитать тело ответа /metrics", err)
+	body := string(metricsBody)
+
+	sc.check(t, "GET /metrics с токеном: статус 200", resp.StatusCode == http.StatusOK,
+		"200", fmt.Sprintf("%d", resp.StatusCode))
+	sc.check(t, "GET /metrics: OpenMetrics Content-Type",
+		resp.Header.Get("Content-Type") == "application/openmetrics-text; version=1.0.0; charset=utf-8",
+		"application/openmetrics-text; version=1.0.0; charset=utf-8", resp.Header.Get("Content-Type"))
+	sc.check(t, "GET /metrics: тело завершается # EOF", strings.HasSuffix(body, "# EOF\n"),
+		"# EOF\\n", tailForError(body, 40))
+	sc.check(t, "GET /metrics: есть webhook_service_events_processed_total",
+		strings.Contains(body, "webhook_service_events_processed_total"),
+		"серия webhook_service_events_processed_total", "не найдена")
+	sc.check(t, "GET /metrics: есть go_goroutines",
+		strings.Contains(body, "go_goroutines"),
+		"серия go_goroutines", "не найдена")
+	sc.check(t, "GET /metrics: тело не содержит секрет вебхука",
+		!strings.Contains(body, env.WebhookSecret),
+		"без E2E_WEBHOOK_SECRET", "секрет найден в теле")
+	sc.check(t, "GET /metrics: тело не содержит токен метрик",
+		!strings.Contains(body, env.MetricsToken),
+		"без E2E_METRICS_TOKEN", "токен найден в теле")
+}
+
+func tailForError(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[len(s)-n:]
+}
+
+// TestE2E_GrafanaDashboard проверяет мониторинговый контур стенда:
+// Prometheus успешно скрейпит webhook-service, Grafana загрузила
+// провижиненный дашборд Webhook Service и может выполнять запросы к Prometheus.
+// URL дашборда сохраняется в сценарий, чтобы генератор отчёта сделал скриншот.
+func TestE2E_GrafanaDashboard(t *testing.T) {
+	fx := mustFixture(t)
+	sc := newScenario(
+		"grafana-dashboard",
+		"Prometheus собирает метрики webhook-service, Grafana загружает провижиненный дашборд Webhook Service с панелями HTTP, вебхуков, обработки событий, очереди и среды выполнения; скриншот дашборда включается в отчёт.",
+	)
+	t.Cleanup(func() { sc.finish(t) })
+
+	env := fx.env
+	client := &http.Client{Timeout: 10 * time.Second}
+
+	// Prometheus scrape target webhook-service должен быть активен.
+	var upResults []prometheusQueryResult
+	err := waitFor(webhookHealthTimeout, "Prometheus скрейпит webhook-service", func() (bool, error) {
+		results, err := prometheusQuery(client, env.PrometheusURL, `up{job="webhook-service"}`)
+		if err != nil {
+			return false, err
+		}
+		upResults = results
+		return len(results) > 0 && prometheusResultValue(results[0]) == "1", nil
+	})
+	sc.requireNoError(t, "Prometheus скрейпит webhook-service", err)
+	sc.check(t, "Prometheus: цель webhook-service активна",
+		len(upResults) > 0 && prometheusResultValue(upResults[0]) == "1",
+		"up=1", fmt.Sprintf("%v", upResults))
+
+	// Метрики сервиса должны быть доступны в Prometheus.
+	var metricResults []prometheusQueryResult
+	err = waitFor(webhookHealthTimeout, "метрики webhook-service в Prometheus", func() (bool, error) {
+		results, err := prometheusQuery(client, env.PrometheusURL, "webhook_service_http_requests_total")
+		if err != nil {
+			return false, err
+		}
+		metricResults = results
+		return len(results) > 0, nil
+	})
+	sc.requireNoError(t, "метрики webhook-service в Prometheus", err)
+	sc.check(t, "Prometheus: есть webhook_service_http_requests_total",
+		len(metricResults) > 0, "непустой результат запроса", fmt.Sprintf("серий: %d", len(metricResults)))
+
+	// Grafana должна отвечать на health-запрос.
+	err = waitFor(webhookHealthTimeout, "Grafana доступна", func() (bool, error) {
+		code, body, err := grafanaAPIRequest(client, http.MethodGet, env.GrafanaURL, "/api/health", env.GrafanaUser, env.GrafanaPassword)
+		if err != nil {
+			return false, err
+		}
+		if code != http.StatusOK {
+			return false, fmt.Errorf("grafana health status %d: %s", code, truncateForError(body))
+		}
+		return true, nil
+	})
+	sc.requireNoError(t, "Grafana доступна", err)
+	sc.check(t, "Grafana: health-check", err == nil, "200 OK", "200 OK")
+
+	// Провижиненный дашборд должен быть загружен и содержать панели.
+	var dashboard struct {
+		Dashboard struct {
+			UID    string `json:"uid"`
+			Title  string `json:"title"`
+			Panels []any  `json:"panels"`
+		} `json:"dashboard"`
+		Meta struct {
+			URL string `json:"url"`
+		} `json:"meta"`
+	}
+	err = waitFor(waitTimeout, "дашборд Webhook Service загружен в Grafana", func() (bool, error) {
+		code, body, err := grafanaAPIRequest(client, http.MethodGet, env.GrafanaURL, "/api/dashboards/uid/webhook-service", env.GrafanaUser, env.GrafanaPassword)
+		if err != nil {
+			return false, err
+		}
+		if code != http.StatusOK {
+			return false, fmt.Errorf("grafana dashboard status %d: %s", code, truncateForError(body))
+		}
+		var payload struct {
+			Dashboard struct {
+				UID    string `json:"uid"`
+				Title  string `json:"title"`
+				Panels []any  `json:"panels"`
+			} `json:"dashboard"`
+			Meta struct {
+				URL string `json:"url"`
+			} `json:"meta"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil {
+			return false, err
+		}
+		dashboard.Dashboard.UID = payload.Dashboard.UID
+		dashboard.Dashboard.Title = payload.Dashboard.Title
+		dashboard.Dashboard.Panels = payload.Dashboard.Panels
+		dashboard.Meta.URL = payload.Meta.URL
+		return payload.Dashboard.Title != "" && len(payload.Dashboard.Panels) >= 20 && payload.Meta.URL != "", nil
+	})
+	sc.requireNoError(t, "дашборд Webhook Service загружен в Grafana", err)
+	sc.check(t, "Grafana: заголовок дашборда",
+		dashboard.Dashboard.Title == "Webhook Service",
+		"Webhook Service", dashboard.Dashboard.Title)
+	sc.check(t, "Grafana: дашборд содержит панели",
+		len(dashboard.Dashboard.Panels) >= 20,
+		"не менее 20 панелей и строк", fmt.Sprintf("панелей: %d", len(dashboard.Dashboard.Panels)))
+	sc.check(t, "Grafana: UID дашборда",
+		dashboard.Dashboard.UID == "webhook-service",
+		"webhook-service", dashboard.Dashboard.UID)
+
+	// Grafana должна успешно выполнять запрос к Prometheus через datasource.
+	code, dsBody, err := grafanaAPIRequest(client, http.MethodGet, env.GrafanaURL,
+		"/api/datasources/proxy/uid/prometheus/api/v1/query?query=up", env.GrafanaUser, env.GrafanaPassword)
+	sc.requireNoError(t, "Grafana выполняет запрос к Prometheus", err)
+	var dsResp prometheusQueryResponse
+	if err := json.Unmarshal(dsBody, &dsResp); err != nil {
+		sc.check(t, "Grafana: datasource Prometheus отвечает", false, "JSON-ответ Prometheus", truncateForError(dsBody))
+	} else {
+		sc.check(t, "Grafana: datasource Prometheus отвечает",
+			code == http.StatusOK && dsResp.Status == "success" && len(dsResp.Data.Result) > 0,
+			"status=success и непустой результат", fmt.Sprintf("HTTP %d, status=%s", code, dsResp.Status))
+	}
+
+	dashboardURL := env.GrafanaURL + dashboard.Meta.URL
+	separator := "?"
+	if strings.Contains(dashboardURL, "?") {
+		separator = "&"
+	}
+	dashboardURL += separator + "orgId=1&from=now-15m&to=now&refresh=5s"
+	sc.sc.GrafanaURL = dashboardURL
+	sc.sc.GrafanaTitle = "Grafana: Webhook Service (Prometheus)"
 }

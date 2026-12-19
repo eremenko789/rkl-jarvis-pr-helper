@@ -11,6 +11,7 @@ import (
 	"github.com/example/gitea-jenkins-webhook/internal/config"
 	"github.com/example/gitea-jenkins-webhook/internal/gitea"
 	"github.com/example/gitea-jenkins-webhook/internal/jenkins"
+	"github.com/example/gitea-jenkins-webhook/internal/metrics"
 	"github.com/example/gitea-jenkins-webhook/internal/processor"
 	"github.com/example/gitea-jenkins-webhook/internal/server"
 )
@@ -41,13 +42,15 @@ func runCommand() {
 
 	jenkinsHTTPClient := config.NewHTTPClient(cfg.Jenkins.InsecureSkipVerify, 10*time.Second)
 	jClient := jenkins.NewClient(cfg.Jenkins.BaseURL, cfg.Jenkins.Username, cfg.Jenkins.APIToken, jenkinsHTTPClient, logger)
-	
+
 	giteaHTTPClient := config.NewHTTPClient(cfg.Gitea.InsecureSkipVerify, 10*time.Second)
 	gClient := gitea.NewClient(cfg.Gitea.BaseURL, cfg.Gitea.Token, giteaHTTPClient, logger)
 
 	logger.Info("initializing processor and server")
-	proc := processor.New(cfg, jClient, gClient, logger)
-	srv := server.New(cfg, proc, logger)
+	m := metrics.New(logger)
+	proc := processor.New(cfg, jClient, gClient, logger, processor.WithMetrics(m))
+	m.RegisterQueue(proc.QueueLength, cfg.Server.QueueSize, cfg.Server.WorkerPoolSize)
+	srv := server.New(cfg, proc, logger, server.WithMetrics(m))
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

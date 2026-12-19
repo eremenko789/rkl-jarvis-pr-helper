@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/example/gitea-jenkins-webhook/internal/config"
+	"github.com/example/gitea-jenkins-webhook/internal/metrics"
 	"github.com/example/gitea-jenkins-webhook/internal/processor"
 	"github.com/example/gitea-jenkins-webhook/pkg/webhook"
 )
@@ -26,33 +28,55 @@ const (
 	headerSignature = "X-Gitea-Signature" // HTTP-заголовок с подписью вебхука
 )
 
+// Option изменяет настройки создаваемого сервера.
+type Option func(*Server)
+
+// WithMetrics передаёт серверу общий экземпляр метрик. При nil или отсутствии
+// опции сервер создаёт собственный экземпляр.
+func WithMetrics(m *metrics.Metrics) Option {
+	return func(s *Server) {
+		s.metrics = m
+	}
+}
+
 // Server представляет HTTP-сервер для обработки вебхуков от Gitea.
 type Server struct {
 	cfg       *config.Config
 	processor *processor.Processor
 	server    *http.Server
 	log       *slog.Logger
+	metrics   *metrics.Metrics
 }
 
 // New создает новый HTTP-сервер с указанной конфигурацией и процессором событий.
 // Если logger равен nil, используется логгер по умолчанию.
-// Регистрирует обработчики для /health и /webhook.
-func New(cfg *config.Config, proc *processor.Processor, logger *slog.Logger) *Server {
+// Регистрирует обработчики для /health, /webhook и /metrics.
+func New(cfg *config.Config, proc *processor.Processor, logger *slog.Logger, opts ...Option) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	mux := http.NewServeMux()
 	s := &Server{
 		cfg:       cfg,
 		processor: proc,
 		log:       logger,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	if s.metrics == nil {
+		s.metrics = metrics.New(logger)
+	}
+
+	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("POST /webhook", s.handleWebhook)
+	mux.HandleFunc("GET /metrics", s.handleMetrics)
 
 	s.server = &http.Server{
 		Addr:              cfg.Server.ListenAddr,
-		Handler:           mux,
+		Handler:           s.metrics.InstrumentHTTP(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	return s
@@ -121,6 +145,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	s.log.Debug("webhook event type", "event", event)
 	if event != "pull_request" {
 		s.log.Info("unsupported gitea event", "event", event)
+		s.metrics.RecordWebhookRejected(metrics.ReasonUnsupportedEvent)
 		http.Error(w, "unsupported event", http.StatusBadRequest)
 		return
 	}
@@ -128,6 +153,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		s.log.Error("read webhook body", "err", err)
+		s.metrics.RecordWebhookRejected(metrics.ReasonInvalidBody)
 		http.Error(w, "failed to read body", http.StatusBadRequest)
 		return
 	}
@@ -140,6 +166,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		s.log.Debug("verifying webhook signature", "signature_header", signature)
 		if err := verifySignature(body, signature, s.cfg.Server.WebhookSecret); err != nil {
 			s.log.Warn("invalid webhook signature", "err", err)
+			s.metrics.RecordWebhookRejected(metrics.ReasonInvalidSignature)
 			http.Error(w, "invalid signature", http.StatusUnauthorized)
 			return
 		}
@@ -151,6 +178,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	var prEvent webhook.PullRequestEvent
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&prEvent); err != nil {
 		s.log.Error("decode webhook payload", "err", err)
+		s.metrics.RecordWebhookRejected(metrics.ReasonInvalidPayload)
 		http.Error(w, "invalid payload", http.StatusBadRequest)
 		return
 	}
@@ -167,6 +195,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 
 	if err := s.processor.Enqueue(prEvent); err != nil {
 		s.log.Error("enqueue event", "err", err)
+		s.metrics.RecordWebhookRejected(metrics.ReasonQueueUnavailable)
 		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -174,8 +203,48 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("webhook event enqueued successfully",
 		"repo", prEvent.Repository.FullName,
 		"pr_number", prEvent.PullRequest.Number)
+	s.metrics.RecordWebhookAccepted()
 	w.WriteHeader(http.StatusAccepted)
 	s.log.Debug("webhook response sent", "status", http.StatusAccepted)
+}
+
+// handleMetrics обрабатывает GET /metrics: при заданном metrics.auth_token
+// проверяет bearer-токен за постоянное время и делегирует экспозицию обработчику метрик.
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	expected := s.cfg.Metrics.AuthToken
+	if expected != "" && !authorizeMetrics(r.Header.Get("Authorization"), expected) {
+		s.log.Warn("metrics request unauthorized",
+			"method", r.Method,
+			"remote_addr", r.RemoteAddr)
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	s.metrics.Handler().ServeHTTP(w, r)
+}
+
+// authorizeMetrics проверяет заголовок Authorization: Bearer <token>.
+// Схема Bearer сравнивается без учёта регистра, токен — за постоянное время.
+func authorizeMetrics(header, expected string) bool {
+	token, ok := parseBearerToken(header)
+	if !ok {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(expected)) == 1
+}
+
+func parseBearerToken(header string) (string, bool) {
+	if header == "" {
+		return "", false
+	}
+	scheme, value, ok := strings.Cut(header, " ")
+	if !ok || value == "" || strings.HasPrefix(value, " ") {
+		return "", false
+	}
+	if !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	return value, true
 }
 
 // verifySignature проверяет подпись вебхука от Gitea.

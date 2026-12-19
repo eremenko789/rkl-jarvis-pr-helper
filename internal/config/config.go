@@ -86,6 +86,11 @@ type GiteaConfig struct {
 	InsecureSkipVerify bool   `yaml:"insecure_skip_verify"` // Игнорировать некорректные SSL-сертификаты
 }
 
+// MetricsConfig содержит настройки экспорта метрик.
+type MetricsConfig struct {
+	AuthToken string `yaml:"auth_token"`
+}
+
 // RepositoryRule определяет правила обработки событий для конкретного репозитория.
 // Настройки Jenkins задаются только в триггере типа jenkins_job_link.
 type RepositoryRule struct {
@@ -217,6 +222,7 @@ type Config struct {
 	Server       ServerConfig      `yaml:"server"`
 	Jenkins      JenkinsConfig     `yaml:"jenkins"`
 	Gitea        GiteaConfig       `yaml:"gitea"`
+	Metrics      MetricsConfig     `yaml:"metrics"`
 	Repositories []RepositoryRule  `yaml:"repositories"`
 	RepoIndex    map[string]RepoID `yaml:"-"`
 }
@@ -282,6 +288,10 @@ func (c *Config) Validate() error {
 	}
 	if c.Gitea.Token == "" {
 		return fmt.Errorf("gitea.token must be provided")
+	}
+
+	if c.Metrics.AuthToken != "" && strings.TrimSpace(c.Metrics.AuthToken) != c.Metrics.AuthToken {
+		return fmt.Errorf("metrics.auth_token must not contain leading or trailing whitespace")
 	}
 
 	seenRepoNames := make(map[string]struct{}, len(c.Repositories))

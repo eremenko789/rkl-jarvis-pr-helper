@@ -11,6 +11,7 @@
 | `server` | `listen_addr`, `webhook_secret`, `worker_pool_size`, `queue_size` |
 | `jenkins` | `base_url`, `username`, `api_token`, `poll_interval`, `timeout`, `insecure_skip_verify` |
 | `gitea` | `base_url`, `token`, `insecure_skip_verify` |
+| `metrics` | `auth_token` — опциональная авторизация `/metrics`; пустое значение отключает авторизацию, непустое включает `Authorization: Bearer <token>`, пробелы по краям — ошибка валидации |
 | `repositories[]` | `name`, `checks[]`, `triggers[]` |
 
 ## Правила репозитория

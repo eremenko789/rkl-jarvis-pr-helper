@@ -43,7 +43,7 @@ go run ./cmd/webhook-service check -config config.yaml
 - [openspec/specs](openspec/specs) — требования и сценарии поведения.
 - [config.example.yaml](config.example.yaml) — пример конфигурации со всеми ключами.
 
-Кратко о конфигурации: секции `server`, `jenkins`, `gitea` и `repositories[]`; у репозитория задаются необязательные списки `checks` и `triggers`, настройки типа лежат во вложенном объекте с ключом, равным `type`. Подробности — в [docs/configuration.md](docs/configuration.md).
+Кратко о конфигурации: секции `server`, `jenkins`, `gitea`, необязательная `metrics` и `repositories[]`; у репозитория задаются необязательные списки `checks` и `triggers`, настройки типа лежат во вложенном объекте с ключом, равным `type`. Подробности — в [docs/configuration.md](docs/configuration.md).
 
 ## Команды Makefile
 
@@ -75,4 +75,5 @@ make e2e
 ## Здоровье и управление
 
 - `GET /health` возвращает `200 OK` и тело `ok`.
+- `GET /metrics` отдаёт метрики в формате OpenMetrics 1.0.0; доступ опционально защищается bearer-токеном `metrics.auth_token` — контракт в [service-metrics](openspec/changes/add-metrics-endpoint/specs/service-metrics/spec.md).
 - Сервис обрабатывает `SIGINT`/`SIGTERM` и корректно завершает работу.

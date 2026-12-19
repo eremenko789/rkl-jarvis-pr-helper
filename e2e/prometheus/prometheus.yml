@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 2s
+  evaluation_interval: 2s
+
+scrape_configs:
+  - job_name: webhook-service
+    metrics_path: /metrics
+    scheme: http
+    authorization:
+      type: Bearer
+      credentials: e2e-metrics-token
+    static_configs:
+      - targets: ["webhook-service:8080"]

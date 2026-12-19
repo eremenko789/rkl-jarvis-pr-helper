@@ -13,10 +13,13 @@ const pdfPath = path.join(outDir, 'e2e-report.pdf');
 
 const giteaURL = trimSlash(env.GITEA_URL || 'http://localhost:3000');
 const jenkinsURL = trimSlash(env.JENKINS_URL || 'http://localhost:8080');
+const grafanaURL = trimSlash(env.GRAFANA_URL || 'http://localhost:3001');
 const giteaUser = env.GITEA_USER || 'e2e';
 const giteaPassword = env.GITEA_PASSWORD || 'e2e-password';
 const jenkinsUser = env.JENKINS_USER || 'admin';
 const jenkinsPassword = env.JENKINS_PASSWORD || 'admin';
+const grafanaUser = env.GRAFANA_USER || 'admin';
+const grafanaPassword = env.GRAFANA_PASSWORD || 'admin';
 
 function trimSlash(value) {
   return value.replace(/\/+$/, '');
@@ -165,6 +168,63 @@ async function captureScreenshots(results) {
       }
       await jenkinsContext.close();
     }
+
+    const hasGrafana = (results.scenarios || []).some((s) => Boolean(s.grafanaUrl));
+    if (hasGrafana) {
+      const grafanaContext = await browser.newContext({
+        viewport: { width: 1680, height: 1250 },
+        deviceScaleFactor: 1,
+      });
+      const grafanaPage = await grafanaContext.newPage();
+      grafanaPage.setDefaultTimeout(30000);
+
+      await grafanaPage.goto(`${grafanaURL}/login`, { waitUntil: 'domcontentloaded' });
+      const grafanaUserInput = grafanaPage.locator('input[name="user"]');
+      await grafanaUserInput.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+      if (await grafanaUserInput.count()) {
+        await grafanaUserInput.fill(grafanaUser);
+        await grafanaPage.fill('input[name="password"]', grafanaPassword);
+        await grafanaPage.locator('button[type="submit"]').first().click();
+        await grafanaPage.waitForTimeout(1000);
+        // Grafana может предложить сменить пароль администратора по умолчанию.
+        const skipButton = grafanaPage.locator('button:has-text("Skip"), a:has-text("Skip")').first();
+        if (await skipButton.count()) {
+          await skipButton.click().catch(() => {});
+          await grafanaPage.waitForTimeout(500);
+        }
+        await grafanaPage
+          .waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15000 })
+          .catch(() => {});
+        await grafanaPage.waitForTimeout(500);
+      }
+
+      for (const scenario of results.scenarios || []) {
+        if (!scenario.grafanaUrl) continue;
+        const file = `${scenario.id}-grafana.png`;
+        const target = path.join(screenshotsDir, file);
+        try {
+          await grafanaPage.goto(scenario.grafanaUrl, { waitUntil: 'domcontentloaded' });
+          await grafanaPage
+            .locator('[data-testid^="data-testid Panel header"]')
+            .first()
+            .waitFor({ state: 'visible', timeout: 25000 });
+          await grafanaPage.waitForTimeout(3000);
+          await grafanaPage.screenshot({ path: target, fullPage: true });
+          captures.push({
+            scenarioId: scenario.id,
+            type: 'grafana',
+            url: scenario.grafanaUrl,
+            title: scenario.grafanaTitle || `Grafana (${scenario.id})`,
+            file,
+            path: target,
+          });
+          console.log(`[report] Grafana screenshot: ${target}`);
+        } catch (err) {
+          errors.push(`Grafana ${scenario.grafanaUrl}: ${err.message}`);
+        }
+      }
+      await grafanaContext.close();
+    }
   } finally {
     await browser.close();
   }
@@ -188,6 +248,7 @@ function buildMarkdown(results, captures, captureErrors) {
   lines.push(`- **Идентификатор запуска:** \`${results.runId || '—'}\``);
   lines.push(`- **Gitea:** ${results.giteaUrl || giteaURL}`);
   lines.push(`- **Jenkins:** ${results.jenkinsUrl || jenkinsURL}`);
+  lines.push(`- **Grafana:** ${results.grafanaUrl || grafanaURL}`);
   lines.push(`- **Webhook-сервис:** ${results.webhookUrl || '—'}`);
   lines.push('');
   lines.push('## Сводка');
@@ -217,6 +278,7 @@ function buildMarkdown(results, captures, captureErrors) {
   for (const sc of results.scenarios || []) {
     const giteaShots = screenshotsFor(captures, sc.id, 'gitea');
     const jenkinsShots = screenshotsFor(captures, sc.id, 'jenkins');
+    const grafanaShots = screenshotsFor(captures, sc.id, 'grafana');
     lines.push(`<a id="${anchorFor(sc.id)}"></a>`);
     lines.push('');
     lines.push(`## ${scenarioStatusLabel(sc.status)} — ${sc.id}`);
@@ -227,6 +289,7 @@ function buildMarkdown(results, captures, captureErrors) {
     lines.push(`- **Длительность:** ${formatDuration(sc.durationMs)}`);
     if (sc.giteaUrl) lines.push(`- **Gitea PR:** ${sc.giteaUrl}`);
     if (sc.jenkinsUrl) lines.push(`- **Jenkins job:** ${sc.jenkinsUrl}`);
+    if (sc.grafanaUrl) lines.push(`- **Grafana dashboard:** ${sc.grafanaUrl}`);
     lines.push('');
 
     if (sc.checks?.length) {
@@ -272,7 +335,7 @@ function buildMarkdown(results, captures, captureErrors) {
       }
     }
 
-    if (giteaShots.length || jenkinsShots.length) {
+    if (giteaShots.length || jenkinsShots.length || grafanaShots.length) {
       lines.push('### Скриншоты');
       lines.push('');
       for (const shot of giteaShots) {
@@ -283,6 +346,12 @@ function buildMarkdown(results, captures, captureErrors) {
       }
       for (const shot of jenkinsShots) {
         lines.push(`#### Jenkins: ${shot.title}`);
+        lines.push('');
+        lines.push(`![${shot.title}](screenshots/${shot.file})`);
+        lines.push('');
+      }
+      for (const shot of grafanaShots) {
+        lines.push(`#### Grafana: ${shot.title}`);
         lines.push('');
         lines.push(`![${shot.title}](screenshots/${shot.file})`);
         lines.push('');
@@ -312,6 +381,7 @@ function buildHtml(results, captures, captureErrors) {
   const scenarioHtml = (sc) => {
     const giteaShots = screenshotsFor(captures, sc.id, 'gitea');
     const jenkinsShots = screenshotsFor(captures, sc.id, 'jenkins');
+    const grafanaShots = screenshotsFor(captures, sc.id, 'grafana');
     const checksRows = (sc.checks || [])
       .map(
         (check) => `<tr>
@@ -346,11 +416,12 @@ function buildHtml(results, captures, captureErrors) {
         <tr><th>Длительность</th><td>${escapeHtml(formatDuration(sc.durationMs))}</td></tr>
         ${sc.giteaUrl ? `<tr><th>Gitea PR</th><td>${escapeHtml(sc.giteaUrl)}</td></tr>` : ''}
         ${sc.jenkinsUrl ? `<tr><th>Jenkins job</th><td>${escapeHtml(sc.jenkinsUrl)}</td></tr>` : ''}
+        ${sc.grafanaUrl ? `<tr><th>Grafana dashboard</th><td>${escapeHtml(sc.grafanaUrl)}</td></tr>` : ''}
       </table>
       ${checksRows ? `<h3>Проверки</h3><table class="checks"><thead><tr><th>Проверка</th><th class="center">Результат</th><th>Ожидаемо</th><th>Фактически</th></tr></thead><tbody>${checksRows}</tbody></table>` : ''}
       ${statusRows ? `<h3>Статусы коммита в Gitea</h3><table class="checks"><thead><tr><th>Context</th><th>State</th><th>Описание</th></tr></thead><tbody>${statusRows}</tbody></table>` : ''}
       ${comments ? `<h3>Комментарии в pull request</h3>${comments}` : ''}
-      ${giteaShots.length || jenkinsShots.length ? `<h3>Скриншоты</h3>${giteaShots.map((s) => shotHtml(s, 'Gitea')).join('')}${jenkinsShots.map((s) => shotHtml(s, 'Jenkins')).join('')}` : ''}
+      ${giteaShots.length || jenkinsShots.length || grafanaShots.length ? `<h3>Скриншоты</h3>${giteaShots.map((s) => shotHtml(s, 'Gitea')).join('')}${jenkinsShots.map((s) => shotHtml(s, 'Jenkins')).join('')}${grafanaShots.map((s) => shotHtml(s, 'Grafana')).join('')}` : ''}
     </section>`;
   };
 
@@ -410,6 +481,7 @@ function buildHtml(results, captures, captureErrors) {
     <div><strong>Идентификатор запуска:</strong> ${escapeHtml(results.runId || '—')}</div>
     <div><strong>Gitea:</strong> ${escapeHtml(results.giteaUrl || giteaURL)}</div>
     <div><strong>Jenkins:</strong> ${escapeHtml(results.jenkinsUrl || jenkinsURL)}</div>
+    <div><strong>Grafana:</strong> ${escapeHtml(results.grafanaUrl || grafanaURL)}</div>
     <div><strong>Webhook-сервис:</strong> ${escapeHtml(results.webhookUrl || '—')}</div>
   </div>
   <h2>Сводка</h2>
