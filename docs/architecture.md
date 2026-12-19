@@ -46,5 +46,6 @@ flowchart LR
 - проверки и статусы — [pull-request-checks](../openspec/specs/pull-request-checks/spec.md), [file-blacklist-check](../openspec/specs/file-blacklist-check/spec.md), [conventional-commits-check](../openspec/specs/conventional-commits-check/spec.md), [open-prs-check](../openspec/specs/open-prs-check/spec.md);
 - обработка событий — [event-processing](../openspec/specs/event-processing/spec.md);
 - Jenkins и комментарии — [jenkins-job-notifications](../openspec/specs/jenkins-job-notifications/spec.md);
-- метрики и `/metrics` — [service-metrics](../openspec/changes/add-metrics-endpoint/specs/service-metrics/spec.md);
+- триггеры репозитория — [repository-triggers](../openspec/specs/repository-triggers/spec.md);
+- метрики и `/metrics` — [service-metrics](../openspec/specs/service-metrics/spec.md);
 - команды — [service-cli](../openspec/specs/service-cli/spec.md).
