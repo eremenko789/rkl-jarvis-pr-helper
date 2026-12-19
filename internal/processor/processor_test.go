@@ -84,6 +84,7 @@ func (s *stubGitea) CreateCommitStatus(context.Context, string, string, gitea.Co
 
 func TestProcessor_PostsSuccessComment(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Server: config.ServerConfig{
 			WorkerPoolSize: 1,
 			QueueSize:      10,
@@ -143,6 +144,7 @@ func TestProcessor_PostsSuccessComment(t *testing.T) {
 
 func TestProcessor_PostsFailureCommentWhenNoJobFound(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Server: config.ServerConfig{
 			WorkerPoolSize: 1,
 			QueueSize:      10,
@@ -217,6 +219,7 @@ func waitWithTimeout(t *testing.T, wg *sync.WaitGroup, timeout time.Duration) {
 
 func TestProcessor_EnqueueNotStarted(t *testing.T) {
 	cfg := &config.Config{
+		Storage:      config.StorageConfig{DSN: "postgres://test"},
 		Server:       config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins:      config.JenkinsConfig{BaseURL: "https://j"},
 		Gitea:        config.GiteaConfig{BaseURL: "https://g", Token: "t"},
@@ -241,6 +244,7 @@ func TestProcessor_EnqueueQueueFull(t *testing.T) {
 	// QueueSize 2, 1 worker: 1-й забирает воркер и блокирует в WaitForJob; 2-й и 3-й помещаются в буфер; 4-й — очередь полная.
 	// Синхронизация через entered: ждём входа воркера в WaitForJob (значит событие #1 уже вынуто из канала), затем заполняем буфер 2 и 3.
 	cfg := &config.Config{
+		Storage:      config.StorageConfig{DSN: "postgres://test"},
 		Server:       config.ServerConfig{WorkerPoolSize: 1, QueueSize: 2},
 		Jenkins:      config.JenkinsConfig{BaseURL: "https://j", Timeout: time.Hour},
 		Gitea:        config.GiteaConfig{BaseURL: "https://g", Token: "t"},
@@ -349,6 +353,7 @@ func (b *blockingStubJenkins) WaitForJob(ctx context.Context, _ *regexp.Regexp, 
 
 func TestProcessor_StartIdempotent(t *testing.T) {
 	cfg := &config.Config{
+		Storage:      config.StorageConfig{DSN: "postgres://test"},
 		Server:       config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins:      config.JenkinsConfig{BaseURL: "https://j"},
 		Gitea:        config.GiteaConfig{BaseURL: "https://g", Token: "t"},
@@ -365,6 +370,7 @@ func TestProcessor_StartIdempotent(t *testing.T) {
 
 func TestProcessor_StopWithoutStart(t *testing.T) {
 	cfg := &config.Config{
+		Storage:      config.StorageConfig{DSN: "postgres://test"},
 		Server:       config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins:      config.JenkinsConfig{BaseURL: "https://j"},
 		Gitea:        config.GiteaConfig{BaseURL: "https://g", Token: "t"},
@@ -379,6 +385,7 @@ func TestProcessor_StopWithoutStart(t *testing.T) {
 
 func TestProcessor_ProcessEvent_RepoNotConfigured(t *testing.T) {
 	cfg := &config.Config{
+		Storage:      config.StorageConfig{DSN: "postgres://test"},
 		Server:       config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins:      config.JenkinsConfig{BaseURL: "https://j"},
 		Gitea:        config.GiteaConfig{BaseURL: "https://g", Token: "t"},
@@ -411,6 +418,7 @@ func TestProcessor_ProcessEvent_RepoNotConfigured(t *testing.T) {
 
 func TestProcessor_ProcessEvent_IgnoredAction(t *testing.T) {
 	cfg := &config.Config{
+		Storage:      config.StorageConfig{DSN: "postgres://test"},
 		Server:       config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins:      config.JenkinsConfig{BaseURL: "https://j"},
 		Gitea:        config.GiteaConfig{BaseURL: "https://g", Token: "t"},
@@ -448,6 +456,7 @@ func TestProcessor_ProcessEvent_IgnoredAction(t *testing.T) {
 
 func TestProcessor_ProcessEvent_EmptyRepoName(t *testing.T) {
 	cfg := &config.Config{
+		Storage:      config.StorageConfig{DSN: "postgres://test"},
 		Server:       config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins:      config.JenkinsConfig{BaseURL: "https://j"},
 		Gitea:        config.GiteaConfig{BaseURL: "https://g", Token: "t"},
@@ -481,7 +490,8 @@ func TestProcessor_ProcessEvent_EmptyRepoName(t *testing.T) {
 func TestProcessor_WaitForJobReturnsError(t *testing.T) {
 	// Покрывает ветку "else if err != nil" — jobFound != nil и err != nil (редкий кейс)
 	cfg := &config.Config{
-		Server: config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
+		Storage: config.StorageConfig{DSN: "postgres://test"},
+		Server:  config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins: config.JenkinsConfig{
 			BaseURL:      "https://j",
 			PollInterval: time.Millisecond,
@@ -520,7 +530,8 @@ func TestProcessor_WaitForJobReturnsError(t *testing.T) {
 
 func TestProcessor_PostCommentFails(t *testing.T) {
 	cfg := &config.Config{
-		Server: config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
+		Storage: config.StorageConfig{DSN: "postgres://test"},
+		Server:  config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins: config.JenkinsConfig{
 			BaseURL:      "https://jenkins.example.com",
 			PollInterval: time.Millisecond,
@@ -556,7 +567,8 @@ func TestProcessor_PostCommentFails(t *testing.T) {
 func TestProcessor_InvalidCommentTemplate(t *testing.T) {
 	// Шаблон с синтаксической ошибкой — executeTemplate возвращает ошибку, PostComment не вызывается
 	cfg := &config.Config{
-		Server: config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
+		Storage: config.StorageConfig{DSN: "postgres://test"},
+		Server:  config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins: config.JenkinsConfig{
 			BaseURL:      "https://j",
 			PollInterval: time.Millisecond,
@@ -596,6 +608,7 @@ func TestProcessor_InvalidCommentTemplate(t *testing.T) {
 func TestProcessor_ProcessEvent_InvalidJobPattern(t *testing.T) {
 	// Template output that is invalid regex: e.g. "[invalid" or just "["
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Server:  config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g", Token: "t"},

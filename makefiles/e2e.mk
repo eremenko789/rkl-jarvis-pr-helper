@@ -15,6 +15,13 @@ e2e-build:
 # Поднять стенд Gitea + Jenkins + webhook-service в docker compose и дождаться готовности.
 e2e-up: e2e-build
 	docker compose -f e2e/docker-compose.yml up -d --build --wait --force-recreate
+	@printf '\nE2E-стенд готов. Доступы и веб-панели:\n'
+	@printf '  Панель администрирования webhook-service: http://localhost:18082  (логин: %s, пароль: %s)\n' "$${E2E_ADMIN_USER:-e2e-admin}" "$${E2E_ADMIN_PASSWORD:-e2e-admin-password}"
+	@printf '  webhook-service: http://localhost:18081/health\n'
+	@printf '  Gitea: http://localhost:3000  (логин: e2e, пароль: e2e-password)\n'
+	@printf '  Jenkins: http://localhost:8080  (логин: admin, пароль: admin)\n'
+	@printf '  Grafana: http://localhost:3001  (логин: admin, пароль: admin)\n'
+	@printf '  Prometheus: http://localhost:9090\n'
 
 # Остановить контейнеры стенда (данные и тома сохраняются).
 e2e-down:

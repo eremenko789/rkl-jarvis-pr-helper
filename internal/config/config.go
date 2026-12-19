@@ -37,6 +37,11 @@ const (
 	// DefaultInitialDelay — ожидание перед первым опросом Jenkins по умолчанию.
 	DefaultInitialDelay = 10 * time.Second
 
+	// DefaultHistoryRetention — срок хранения истории вебхуков по умолчанию.
+	DefaultHistoryRetention = 720 * time.Hour
+	// DefaultSyncInterval — интервал фоновой синхронизации каталога Gitea по умолчанию.
+	DefaultSyncInterval = 24 * time.Hour
+
 	maxCommitStatusContextLen = 255
 )
 
@@ -81,9 +86,37 @@ type JenkinsConfig struct {
 
 // GiteaConfig содержит настройки подключения к Gitea.
 type GiteaConfig struct {
-	BaseURL            string `yaml:"base_url"`
-	Token              string `yaml:"token"`
-	InsecureSkipVerify bool   `yaml:"insecure_skip_verify"` // Игнорировать некорректные SSL-сертификаты
+	BaseURL            string         `yaml:"base_url"`
+	Token              string         `yaml:"token"`
+	SyncInterval       *time.Duration `yaml:"sync_interval,omitempty"`
+	InsecureSkipVerify bool           `yaml:"insecure_skip_verify"` // Игнорировать некорректные SSL-сертификаты
+}
+
+// EffectiveSyncInterval возвращает интервал фоновой синхронизации каталога Gitea.
+func (c GiteaConfig) EffectiveSyncInterval() time.Duration {
+	if c.SyncInterval == nil {
+		return DefaultSyncInterval
+	}
+	return *c.SyncInterval
+}
+
+// AdminConfig содержит настройки веб-панели администрирования.
+type AdminConfig struct {
+	ListenAddr string `yaml:"listen_addr,omitempty"`
+}
+
+// StorageConfig содержит настройки хранилища PostgreSQL.
+type StorageConfig struct {
+	DSN              string         `yaml:"dsn"`
+	HistoryRetention *time.Duration `yaml:"history_retention,omitempty"`
+}
+
+// EffectiveHistoryRetention возвращает срок хранения истории вебхуков.
+func (c StorageConfig) EffectiveHistoryRetention() time.Duration {
+	if c.HistoryRetention == nil {
+		return DefaultHistoryRetention
+	}
+	return *c.HistoryRetention
 }
 
 // MetricsConfig содержит настройки экспорта метрик.
@@ -95,8 +128,14 @@ type MetricsConfig struct {
 // Настройки Jenkins задаются только в триггере типа jenkins_job_link.
 type RepositoryRule struct {
 	Name     string        `yaml:"name"`
+	Enabled  *bool         `yaml:"enabled,omitempty"`
 	Checks   []CheckRule   `yaml:"checks,omitempty"`
 	Triggers []TriggerRule `yaml:"triggers,omitempty"`
+}
+
+// IsEnabled сообщает, включено ли правило репозитория (по умолчанию включено).
+func (r RepositoryRule) IsEnabled() bool {
+	return r.Enabled == nil || *r.Enabled
 }
 
 // TriggerRule — правило триггера репозитория.
@@ -105,6 +144,7 @@ type RepositoryRule struct {
 type TriggerRule struct {
 	Name           string   `yaml:"name"`
 	Type           string   `yaml:"type"`
+	Enabled        *bool    `yaml:"enabled,omitempty"`
 	Events         []string `yaml:"events"`
 	TargetBranches []string `yaml:"target_branches"`
 
@@ -114,15 +154,20 @@ type TriggerRule struct {
 	events         map[string]struct{} `yaml:"-"`
 }
 
+// IsEnabled сообщает, включён ли триггер (по умолчанию включён).
+func (r TriggerRule) IsEnabled() bool {
+	return r.Enabled == nil || *r.Enabled
+}
+
 // JenkinsJobLinkTrigger задаёт настройки триггера типа jenkins_job_link.
 type JenkinsJobLinkTrigger struct {
-	JobRoot                string         `yaml:"job_root"`
+	JobRoot                string         `yaml:"job_root,omitempty"`
 	JobPattern             string         `yaml:"job_pattern"`
 	InitialDelay           *time.Duration `yaml:"initial_delay,omitempty"`
-	PollInterval           time.Duration  `yaml:"poll_interval"`
-	Timeout                time.Duration  `yaml:"timeout"`
-	SuccessCommentTemplate string         `yaml:"success_comment_template"`
-	FailureCommentTemplate string         `yaml:"failure_comment_template"`
+	PollInterval           time.Duration  `yaml:"poll_interval,omitempty"`
+	Timeout                time.Duration  `yaml:"timeout,omitempty"`
+	SuccessCommentTemplate string         `yaml:"success_comment_template,omitempty"`
+	FailureCommentTemplate string         `yaml:"failure_comment_template,omitempty"`
 }
 
 // EffectiveInitialDelay возвращает ожидание перед первым опросом Jenkins:
@@ -204,9 +249,10 @@ type OpenPRsCheck struct {
 type CheckRule struct {
 	Name               string   `yaml:"name"`
 	Type               string   `yaml:"type"`
-	Context            string   `yaml:"context"`
-	SuccessDescription string   `yaml:"success_description"`
-	FailureDescription string   `yaml:"failure_description"`
+	Enabled            *bool    `yaml:"enabled,omitempty"`
+	Context            string   `yaml:"context,omitempty"`
+	SuccessDescription string   `yaml:"success_description,omitempty"`
+	FailureDescription string   `yaml:"failure_description,omitempty"`
 	TargetBranches     []string `yaml:"target_branches"`
 
 	FileBlacklist       *FileBlacklistCheck       `yaml:"file_blacklist,omitempty"`
@@ -216,13 +262,20 @@ type CheckRule struct {
 	targetBranches []*regexp.Regexp `yaml:"-"`
 }
 
+// IsEnabled сообщает, включена ли проверка (по умолчанию включена).
+func (r CheckRule) IsEnabled() bool {
+	return r.Enabled == nil || *r.Enabled
+}
+
 // Config представляет полную конфигурацию приложения, включая настройки сервера,
 // подключения к внешним сервисам и правила обработки репозиториев.
 type Config struct {
 	Server       ServerConfig      `yaml:"server"`
+	Admin        AdminConfig       `yaml:"admin,omitempty"`
 	Jenkins      JenkinsConfig     `yaml:"jenkins"`
 	Gitea        GiteaConfig       `yaml:"gitea"`
 	Metrics      MetricsConfig     `yaml:"metrics"`
+	Storage      StorageConfig     `yaml:"storage"`
 	Repositories []RepositoryRule  `yaml:"repositories"`
 	RepoIndex    map[string]RepoID `yaml:"-"`
 }
@@ -241,22 +294,26 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
+	cfg, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	slog.Debug("configuration file parsed", "size_bytes", len(data))
+	return cfg, nil
+}
 
+// Parse разбирает и валидирует конфигурацию из байтов YAML.
+func Parse(data []byte) (*Config, error) {
 	var cfg Config
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("unmarshal config: %w", err)
 	}
-
-	slog.Debug("configuration file parsed", "size_bytes", len(data))
-
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-
 	cfg.buildIndex()
-	slog.Info("configuration validated and indexed", "repositories", len(cfg.RepoIndex))
 	return &cfg, nil
 }
 
@@ -289,9 +346,25 @@ func (c *Config) Validate() error {
 	if c.Gitea.Token == "" {
 		return fmt.Errorf("gitea.token must be provided")
 	}
+	if c.Gitea.SyncInterval == nil {
+		d := DefaultSyncInterval
+		c.Gitea.SyncInterval = &d
+	} else if *c.Gitea.SyncInterval < 0 {
+		return fmt.Errorf("gitea.sync_interval must not be negative")
+	}
 
 	if c.Metrics.AuthToken != "" && strings.TrimSpace(c.Metrics.AuthToken) != c.Metrics.AuthToken {
 		return fmt.Errorf("metrics.auth_token must not contain leading or trailing whitespace")
+	}
+
+	if c.Storage.DSN == "" {
+		return fmt.Errorf("storage.dsn must be provided")
+	}
+	if c.Storage.HistoryRetention == nil {
+		d := DefaultHistoryRetention
+		c.Storage.HistoryRetention = &d
+	} else if *c.Storage.HistoryRetention <= 0 {
+		return fmt.Errorf("storage.history_retention must be positive")
 	}
 
 	seenRepoNames := make(map[string]struct{}, len(c.Repositories))

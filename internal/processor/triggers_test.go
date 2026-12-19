@@ -73,7 +73,8 @@ func createTrigger(name string, events, branches []string, spec *config.JenkinsJ
 func triggerProcessorConfig(t *testing.T, triggers []config.TriggerRule, checks ...config.CheckRule) *config.Config {
 	t.Helper()
 	cfg := &config.Config{
-		Server: config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
+		Storage: config.StorageConfig{DSN: "postgres://test"},
+		Server:  config.ServerConfig{WorkerPoolSize: 1, QueueSize: 10},
 		Jenkins: config.JenkinsConfig{
 			BaseURL:      "https://jenkins.example.com",
 			PollInterval: time.Millisecond,

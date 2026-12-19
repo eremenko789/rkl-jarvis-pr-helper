@@ -15,10 +15,18 @@ jenkins:
 gitea:
   base_url: "http://gitea:3000/api/v1"
   token: "${GITEA_TOKEN}"
+  sync_interval: 24h
   insecure_skip_verify: false
 
 metrics:
   auth_token: "e2e-metrics-token"
+
+admin:
+  listen_addr: ":8081"
+
+storage:
+  dsn: "postgres://postgres:postgres@postgres:5432/webhook_e2e?sslmode=disable"
+  history_retention: 720h
 
 repositories:
   - name: "e2e/demo"

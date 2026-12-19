@@ -16,6 +16,9 @@ jenkins:
 gitea:
   base_url: "https://gitea.example.com/api/v1"
   token: "gitea-personal-access-token"
+  # Интервал фоновой синхронизации каталога организаций и репозиториев.
+  # По умолчанию 24h; 0s отключает только фоновую синхронизацию.
+  sync_interval: 24h
   insecure_skip_verify: false  # Установите true для игнорирования некорректных SSL-сертификатов
 
 # Необязательная секция настроек эндпоинта GET /metrics.
@@ -25,8 +28,22 @@ metrics:
   # Пробелы в начале или конце значения не допускаются.
   auth_token: ""
 
+# Необязательная секция веб-панели администрирования.
+# Пустой или отсутствующий listen_addr отключает панель.
+# При включённой панели задайте WEBHOOK_ADMIN_USER и WEBHOOK_ADMIN_PASSWORD.
+admin:
+  listen_addr: ":8081"
+
+# Обязательная секция хранилища PostgreSQL 19.
+storage:
+  dsn: "postgres://webhook:webhook@postgres:5432/webhook?sslmode=disable"
+  # Срок хранения истории вебхуков; по умолчанию 720h (30 дней).
+  history_retention: 720h
+
 repositories:
   - name: "org/repo-one"
+    # Флаг enabled необязателен; по умолчанию правило включено.
+    enabled: true
     # Необязательный список триггеров этого репозитория.
     # Триггер применяется, если действие pull request входит в events
     # и целевая ветка (pull_request.base.ref) совпадает хотя бы с одним
@@ -35,6 +52,7 @@ repositories:
     triggers:
       - name: jenkins-job
         type: jenkins_job_link
+        enabled: true
         # Допустимые события: opened, reopened, synchronized, closed, edited,
         # labeled, unlabeled, assigned, unassigned, review_requested,
         # review_request_removed, milestoned, demilestoned, approved, rejected, updated.
@@ -64,6 +82,7 @@ repositories:
     checks:
       - name: forbidden-files
         type: file_blacklist
+        enabled: true
         context: "checks/forbidden-files"
         # Регулярные выражения Go для целевой ветки PR (base.ref).
         # Чтобы покрыть все ветки, укажите ".*" .

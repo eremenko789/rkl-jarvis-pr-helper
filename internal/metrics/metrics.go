@@ -47,6 +47,33 @@ const (
 
 	// OpenMetricsContentType — точный Content-Type экспозиции OpenMetrics 1.0.0.
 	OpenMetricsContentType = "application/openmetrics-text; version=1.0.0; charset=utf-8"
+
+	// HistoryStageWebhook — этап записи истории входящего вебхука.
+	HistoryStageWebhook = "webhook"
+	// HistoryStageProcessing — этап записи результатов обработки.
+	HistoryStageProcessing = "processing"
+
+	// HistoryWriteRecorded — запись истории успешно сохранена.
+	HistoryWriteRecorded = "recorded"
+	// HistoryWriteFailed — ошибка сохранения записи истории.
+	HistoryWriteFailed = "failed"
+	// HistoryWriteDropped — запись отброшена при переполнении очереди.
+	HistoryWriteDropped = "dropped"
+
+	// ReloadSuccess — успешная перезагрузка правил.
+	ReloadSuccess = "success"
+	// ReloadFailure — неуспешная перезагрузка правил.
+	ReloadFailure = "failure"
+
+	// SyncSuccess — успешная синхронизация каталога Gitea.
+	SyncSuccess = "success"
+	// SyncFailure — неуспешная синхронизация каталога Gitea.
+	SyncFailure = "failure"
+
+	// StageWebhook — значение метки stage для истории входящих вебхуков.
+	StageWebhook = "webhook"
+	// StageProcessing — значение метки stage для результатов обработки.
+	StageProcessing = "processing"
 )
 
 var (
@@ -60,6 +87,19 @@ var (
 	validResults = map[string]struct{}{
 		ResultProcessed: {},
 		ResultIgnored:   {},
+	}
+	validHistoryStages = map[string]struct{}{
+		HistoryStageWebhook:    {},
+		HistoryStageProcessing: {},
+	}
+	validHistoryResults = map[string]struct{}{
+		HistoryWriteRecorded: {},
+		HistoryWriteFailed:   {},
+		HistoryWriteDropped:  {},
+	}
+	validOutcomes = map[string]struct{}{
+		"success": {},
+		"failure": {},
 	}
 	standardMethods = map[string]struct{}{
 		http.MethodGet:     {},
@@ -89,6 +129,11 @@ type Metrics struct {
 
 	eventsProcessed *prometheus.CounterVec
 	eventDuration   *prometheus.HistogramVec
+
+	historyWrites *prometheus.CounterVec
+	configReloads *prometheus.CounterVec
+	giteaSync     *prometheus.CounterVec
+	giteaSyncDur  prometheus.Histogram
 }
 
 // New создаёт Metrics с собственным реестром, стандартными коллекторами Go/process
@@ -132,6 +177,23 @@ func New(logger *slog.Logger) *Metrics {
 			Help:    "Duration of webhook event processing in seconds by result.",
 			Buckets: eventProcessingBuckets,
 		}, []string{"result"}),
+		historyWrites: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "webhook_service_history_writes_total",
+			Help: "Total number of webhook history write attempts by stage and result.",
+		}, []string{"stage", "result"}),
+		configReloads: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "webhook_service_config_reloads_total",
+			Help: "Total number of repository rule reload attempts by result.",
+		}, []string{"result"}),
+		giteaSync: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "webhook_service_gitea_sync_total",
+			Help: "Total number of Gitea catalog synchronization attempts by result.",
+		}, []string{"result"}),
+		giteaSyncDur: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "webhook_service_gitea_sync_duration_seconds",
+			Help:    "Duration of Gitea catalog synchronization attempts in seconds.",
+			Buckets: prometheus.DefBuckets,
+		}),
 	}
 
 	registry.MustRegister(
@@ -144,6 +206,10 @@ func New(logger *slog.Logger) *Metrics {
 		m.webhookRejected,
 		m.eventsProcessed,
 		m.eventDuration,
+		m.historyWrites,
+		m.configReloads,
+		m.giteaSync,
+		m.giteaSyncDur,
 	)
 
 	// Инициализируем фиксированные серии, чтобы каждое семейство присутствовало в
@@ -157,8 +223,58 @@ func New(logger *slog.Logger) *Metrics {
 		m.eventsProcessed.WithLabelValues(result)
 		m.eventDuration.WithLabelValues(result)
 	}
+	for stage := range validHistoryStages {
+		for result := range validHistoryResults {
+			m.historyWrites.WithLabelValues(stage, result)
+		}
+	}
+	for result := range validOutcomes {
+		m.configReloads.WithLabelValues(result)
+		m.giteaSync.WithLabelValues(result)
+	}
 
 	return m
+}
+
+// RecordHistoryWrite учитывает попытку записи истории с фиксированными метками.
+func (m *Metrics) RecordHistoryWrite(stage, result string) {
+	if m == nil {
+		return
+	}
+	if _, ok := validHistoryStages[stage]; !ok {
+		m.logger.Warn("unknown history stage ignored", "stage", stage)
+		return
+	}
+	if _, ok := validHistoryResults[result]; !ok {
+		m.logger.Warn("unknown history result ignored", "result", result)
+		return
+	}
+	m.historyWrites.WithLabelValues(stage, result).Inc()
+}
+
+// RecordConfigReload учитывает успешную или неуспешную перезагрузку правил.
+func (m *Metrics) RecordConfigReload(result string) {
+	if m == nil {
+		return
+	}
+	if _, ok := validOutcomes[result]; !ok {
+		m.logger.Warn("unknown config reload result ignored", "result", result)
+		return
+	}
+	m.configReloads.WithLabelValues(result).Inc()
+}
+
+// ObserveGiteaSync учитывает попытку синхронизации каталога и её длительность.
+func (m *Metrics) ObserveGiteaSync(result string, duration time.Duration) {
+	if m == nil {
+		return
+	}
+	if _, ok := validOutcomes[result]; !ok {
+		m.logger.Warn("unknown gitea sync result ignored", "result", result)
+		return
+	}
+	m.giteaSync.WithLabelValues(result).Inc()
+	m.giteaSyncDur.Observe(duration.Seconds())
 }
 
 // Handler возвращает обработчик экспозиции метрик в формате OpenMetrics 1.0.0.

@@ -12,6 +12,8 @@ type PullRequestEvent struct {
 	Sender      Sender      `json:"sender"`
 	Changes     interface{} `json:"changes,omitempty"`
 	Timestamp   time.Time   `json:"-"`
+	// DeliveryID — внутренний идентификатор доставки для записи истории.
+	DeliveryID string `json:"-"`
 }
 
 // PullRequest представляет информацию о pull request.

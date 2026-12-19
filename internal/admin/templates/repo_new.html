@@ -1,0 +1,16 @@
+{{define "content"}}
+<h2>Новый репозиторий</h2>
+<section class="card narrow">
+  <form method="post" action="/repositories/new" class="stack">
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <input type="hidden" name="base_hash" value="{{.BaseHash}}">
+    <label>Полное имя репозитория (owner/repo)
+      <input type="text" name="name" value="{{.Name}}" placeholder="org/repo" required>
+    </label>
+    <div class="actions">
+      <button type="submit">Добавить</button>
+      <a href="/repositories">Отмена</a>
+    </div>
+  </form>
+</section>
+{{end}}

@@ -51,6 +51,9 @@ type OpenPR struct {
 func Applicable(rules []config.CheckRule, baseBranch string) []config.CheckRule {
 	matched := make([]config.CheckRule, 0, len(rules))
 	for _, rule := range rules {
+		if !rule.IsEnabled() {
+			continue
+		}
 		if rule.MatchesTargetBranch(baseBranch) {
 			matched = append(matched, rule)
 		}

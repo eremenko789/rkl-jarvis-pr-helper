@@ -1,0 +1,58 @@
+{{define "content"}}
+<h2>История вебхуков</h2>
+<section class="card">
+<form method="get" action="/history" class="filters">
+  <label>Организация <input type="text" name="organization" value="{{index .Filters "organization"}}"></label>
+  <label>Репозиторий <input type="text" name="repository" value="{{index .Filters "repository"}}"></label>
+  <label>Действие <input type="text" name="action" value="{{index .Filters "action"}}"></label>
+  <label>Исход
+    <select name="outcome">
+      <option value="" {{if eq (index .Filters "outcome") ""}}selected{{end}}>все</option>
+      <option value="accepted" {{if eq (index .Filters "outcome") "accepted"}}selected{{end}}>accepted</option>
+      <option value="rejected" {{if eq (index .Filters "outcome") "rejected"}}selected{{end}}>rejected</option>
+    </select>
+  </label>
+  <label>Причина отказа <input type="text" name="reject_reason" value="{{index .Filters "reject_reason"}}"></label>
+  <label>Статус обработки
+    <select name="processing_status">
+      <option value="" {{if eq (index .Filters "processing_status") ""}}selected{{end}}>все</option>
+      <option value="processed" {{if eq (index .Filters "processing_status") "processed"}}selected{{end}}>processed</option>
+      <option value="ignored" {{if eq (index .Filters "processing_status") "ignored"}}selected{{end}}>ignored</option>
+    </select>
+  </label>
+  <label>Причина игнорирования <input type="text" name="ignored_reason" value="{{index .Filters "ignored_reason"}}"></label>
+  <label>PR <input type="text" name="pr_number" value="{{index .Filters "pr_number"}}"></label>
+  <label>От (RFC3339/дата) <input type="text" name="from" value="{{index .Filters "from"}}"></label>
+  <label>До <input type="text" name="to" value="{{index .Filters "to"}}"></label>
+  <button type="submit">Применить</button>
+</form>
+</section>
+{{if .Deliveries}}
+<p>Всего записей: {{.Total}} · страница {{.Page}} из {{.TotalPages}}</p>
+<table>
+  <thead><tr><th>Время</th><th>ID</th><th>Организация</th><th>Репозиторий</th><th>Действие</th><th>PR</th><th>Приём</th><th>Причина отказа</th><th>Обработка</th><th>Причина игнорирования</th></tr></thead>
+  <tbody>
+  {{range .Deliveries}}
+    <tr>
+      <td>{{formatTime .ReceivedAt}}</td>
+      <td><a href="/history/{{.ID}}">{{.ID}}</a></td>
+      <td>{{if .Organization}}{{.Organization}}{{else}}—{{end}}</td>
+      <td>{{if .Repository}}{{.Repository}}{{else}}—{{end}}</td>
+      <td>{{if .Action}}{{.Action}}{{else}}—{{end}}</td>
+      <td>{{if .PRNumber}}{{.PRNumber}}{{else}}—{{end}}</td>
+      <td>{{.Outcome}} ({{.HTTPStatus}})</td>
+      <td>{{if .RejectReason}}{{.RejectReason}}{{else}}—{{end}}</td>
+      <td>{{if .ProcessingStatus}}{{.ProcessingStatus}}{{else}}—{{end}}</td>
+      <td>{{if .IgnoredReason}}{{.IgnoredReason}}{{else}}—{{end}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+<div class="pagination">
+  {{if .HasPrev}}<a href="{{.PrevURL}}">← Предыдущая</a>{{end}}
+  {{if .HasNext}}<a href="{{.NextURL}}">Следующая →</a>{{end}}
+</div>
+{{else}}
+<p>Записей истории не найдено.</p>
+{{end}}
+{{end}}

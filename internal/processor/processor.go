@@ -9,18 +9,25 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"text/template"
 	"time"
 
 	"github.com/example/gitea-jenkins-webhook/internal/checks"
 	"github.com/example/gitea-jenkins-webhook/internal/config"
 	"github.com/example/gitea-jenkins-webhook/internal/gitea"
+	"github.com/example/gitea-jenkins-webhook/internal/history"
 	"github.com/example/gitea-jenkins-webhook/internal/jenkins"
 	"github.com/example/gitea-jenkins-webhook/internal/jobpattern"
 	"github.com/example/gitea-jenkins-webhook/internal/metrics"
 	"github.com/example/gitea-jenkins-webhook/internal/triggers"
 	"github.com/example/gitea-jenkins-webhook/pkg/webhook"
 )
+
+// HistoryRecorder сохраняет результаты обработки события в истории.
+type HistoryRecorder interface {
+	SubmitProcessing(deliveryID, processingStatus, ignoredReason string, duration time.Duration, completedAt time.Time, checks []history.CheckResult, triggers []history.TriggerResult) bool
+}
 
 // JenkinsClient определяет интерфейс для работы с задачами Jenkins.
 type JenkinsClient interface {
@@ -46,18 +53,26 @@ func WithMetrics(m *metrics.Metrics) Option {
 	}
 }
 
+// WithHistory передаёт процессору запись результатов обработки в историю.
+func WithHistory(h HistoryRecorder) Option {
+	return func(p *Processor) {
+		p.history = h
+	}
+}
+
 // Processor обрабатывает события pull request из Gitea, ожидает появления соответствующих
 // задач в Jenkins и публикует комментарии с результатами в Gitea.
 type Processor struct {
-	cfg     *config.Config
-	log     *slog.Logger
-	jc      JenkinsClient
-	gc      GiteaClient
-	metrics *metrics.Metrics
-	queue   chan webhook.PullRequestEvent
-	wg      sync.WaitGroup
-	started bool
-	mu      sync.Mutex
+	cfgSnapshot atomic.Pointer[config.Config]
+	log         *slog.Logger
+	jc          JenkinsClient
+	gc          GiteaClient
+	history     HistoryRecorder
+	metrics     *metrics.Metrics
+	queue       chan webhook.PullRequestEvent
+	wg          sync.WaitGroup
+	started     bool
+	mu          sync.Mutex
 }
 
 // New создает новый процессор событий с указанной конфигурацией и клиентами.
@@ -67,18 +82,31 @@ func New(cfg *config.Config, jc JenkinsClient, gc GiteaClient, logger *slog.Logg
 		logger = slog.Default()
 	}
 	p := &Processor{
-		cfg:   cfg,
 		log:   logger,
 		jc:    jc,
 		gc:    gc,
 		queue: make(chan webhook.PullRequestEvent, cfg.Server.QueueSize),
 	}
+	p.cfgSnapshot.Store(cfg)
 	for _, opt := range opts {
 		if opt != nil {
 			opt(p)
 		}
 	}
 	return p
+}
+
+// CurrentConfig возвращает текущий активный снапшот конфигурации.
+func (p *Processor) CurrentConfig() *config.Config {
+	return p.cfgSnapshot.Load()
+}
+
+// SetConfig атомарно заменяет активный снапшот правил без перезапуска процессора.
+func (p *Processor) SetConfig(cfg *config.Config) {
+	if cfg == nil {
+		return
+	}
+	p.cfgSnapshot.Store(cfg)
 }
 
 // QueueLength возвращает текущее число событий в очереди.
@@ -96,15 +124,16 @@ func (p *Processor) Start() {
 		return
 	}
 
+	cfg := p.cfgSnapshot.Load()
 	p.log.Info("starting processor",
-		"worker_pool_size", p.cfg.Server.WorkerPoolSize,
-		"queue_size", p.cfg.Server.QueueSize)
-	for i := 0; i < p.cfg.Server.WorkerPoolSize; i++ {
+		"worker_pool_size", cfg.Server.WorkerPoolSize,
+		"queue_size", cfg.Server.QueueSize)
+	for i := 0; i < cfg.Server.WorkerPoolSize; i++ {
 		p.wg.Add(1)
 		go p.worker(i)
 	}
 	p.started = true
-	p.log.Info("processor started successfully", "workers", p.cfg.Server.WorkerPoolSize)
+	p.log.Info("processor started successfully", "workers", cfg.Server.WorkerPoolSize)
 }
 
 // Stop останавливает процессор, закрывая очередь и ожидая завершения всех воркеров.
@@ -141,7 +170,7 @@ func (p *Processor) Enqueue(evt webhook.PullRequestEvent) error {
 		p.log.Warn("processor queue is full",
 			"repo", evt.Repository.FullName,
 			"pr_number", evt.PullRequest.Number,
-			"queue_size", p.cfg.Server.QueueSize)
+			"queue_size", p.cfgSnapshot.Load().Server.QueueSize)
 		return fmt.Errorf("processor queue is full")
 	}
 }
@@ -170,6 +199,7 @@ func (p *Processor) worker(id int) {
 // - выполняет проверки этого репозитория и публикует статус коммита
 // - выполняет применимые триггеры репозитория в порядке объявления
 func (p *Processor) processEvent(ctx context.Context, evt webhook.PullRequestEvent) string {
+	start := time.Now()
 	p.log.Debug("processing event",
 		"action", evt.Action,
 		"repo", evt.Repository.FullName,
@@ -178,26 +208,43 @@ func (p *Processor) processEvent(ctx context.Context, evt webhook.PullRequestEve
 
 	if evt.Repository.FullName == "" {
 		p.log.Warn("event missing repository", "event", evt)
+		p.recordProcessing(evt, history.ProcessingIgnored, history.IgnoredReasonEmptyRepository, start, nil, nil)
 		return metrics.ResultIgnored
 	}
 
-	rule, ok := p.cfg.GetRepositoryRule(evt.Repository.FullName)
+	cfg := p.cfgSnapshot.Load()
+	rule, ok := cfg.GetRepositoryRule(evt.Repository.FullName)
 	if !ok {
 		p.log.Info("repository not configured, skipping", "repo", evt.Repository.FullName)
+		p.recordProcessing(evt, history.ProcessingIgnored, history.IgnoredReasonUnconfiguredRepository, start, nil, nil)
+		return metrics.ResultIgnored
+	}
+	if !rule.IsEnabled() {
+		p.log.Info("repository rule disabled, skipping", "repo", evt.Repository.FullName)
+		p.recordProcessing(evt, history.ProcessingIgnored, history.IgnoredReasonDisabledRepository, start, nil, nil)
 		return metrics.ResultIgnored
 	}
 
 	prNumber := p.effectivePullRequestNumber(evt)
 
-	p.runChecks(ctx, evt, rule, prNumber)
-	p.runTriggers(ctx, evt, rule, prNumber)
+	checkResults := p.runChecks(ctx, evt, rule, prNumber)
+	triggerResults := p.runTriggers(ctx, evt, rule, prNumber)
+	p.recordProcessing(evt, history.ProcessingProcessed, "", start, checkResults, triggerResults)
 	return metrics.ResultProcessed
 }
 
-// runTriggers выполняет применимые к событию триггеры репозитория в порядке объявления.
-func (p *Processor) runTriggers(ctx context.Context, evt webhook.PullRequestEvent, rule config.RepositoryRule, prNumber int64) {
-	if len(rule.Triggers) == 0 {
+func (p *Processor) recordProcessing(evt webhook.PullRequestEvent, status, ignoredReason string, start time.Time, checkResults []history.CheckResult, triggerResults []history.TriggerResult) {
+	if p.history == nil || evt.DeliveryID == "" {
 		return
+	}
+	p.history.SubmitProcessing(evt.DeliveryID, status, ignoredReason, time.Since(start), time.Now().UTC(), checkResults, triggerResults)
+}
+
+// runTriggers выполняет применимые к событию триггеры репозитория в порядке объявления.
+func (p *Processor) runTriggers(ctx context.Context, evt webhook.PullRequestEvent, rule config.RepositoryRule, prNumber int64) []history.TriggerResult {
+	var results []history.TriggerResult
+	if len(rule.Triggers) == 0 {
+		return results
 	}
 	base := evt.PullRequest.Base.Ref
 	applicable := triggers.Applicable(rule.Triggers, evt.Action, base)
@@ -207,7 +254,7 @@ func (p *Processor) runTriggers(ctx context.Context, evt webhook.PullRequestEven
 			"pr", prNumber,
 			"action", evt.Action,
 			"base", base)
-		return
+		return results
 	}
 
 	p.log.Debug("running applicable triggers",
@@ -216,29 +263,41 @@ func (p *Processor) runTriggers(ctx context.Context, evt webhook.PullRequestEven
 		"action", evt.Action,
 		"count", len(applicable))
 	for _, trigger := range applicable {
+		start := time.Now()
+		var result history.TriggerResult
 		switch trigger.Type {
 		case config.TriggerTypeJenkinsJobLink:
-			p.runJenkinsJobLinkTrigger(ctx, evt, trigger, prNumber)
+			result = p.runJenkinsJobLinkTrigger(ctx, evt, trigger, prNumber)
 		default:
 			p.log.Error("unsupported trigger type",
 				"repo", evt.Repository.FullName,
 				"pr", prNumber,
 				"trigger", trigger.Name,
 				"type", trigger.Type)
+			continue
 		}
+		result.DeliveryID = evt.DeliveryID
+		result.Name = trigger.Name
+		result.Type = trigger.Type
+		result.DurationMS = time.Since(start).Milliseconds()
+		results = append(results, result)
 	}
+	return results
 }
 
 // runJenkinsJobLinkTrigger выполняет триггер jenkins_job_link: рендерит job_pattern,
 // ожидает появления задачи Jenkins с учётом initial_delay и публикует комментарий.
 // Ошибки логируются и завершают только текущий триггер.
-func (p *Processor) runJenkinsJobLinkTrigger(ctx context.Context, evt webhook.PullRequestEvent, trigger config.TriggerRule, prNumber int64) {
+func (p *Processor) runJenkinsJobLinkTrigger(ctx context.Context, evt webhook.PullRequestEvent, trigger config.TriggerRule, prNumber int64) history.TriggerResult {
+	result := history.TriggerResult{}
 	if trigger.JenkinsJobLink == nil {
 		p.log.Error("trigger jenkins_job_link settings missing",
 			"repo", evt.Repository.FullName,
 			"pr", prNumber,
 			"trigger", trigger.Name)
-		return
+		result.Outcome = history.ResultError
+		result.Error = "jenkins_job_link settings missing"
+		return result
 	}
 	spec := trigger.JenkinsJobLink
 
@@ -266,7 +325,9 @@ func (p *Processor) runJenkinsJobLinkTrigger(ctx context.Context, evt webhook.Pu
 			"err", err,
 			"trigger", trigger.Name,
 			"pattern_template", spec.JobPattern)
-		return
+		result.Outcome = history.ResultError
+		result.Error = err.Error()
+		return result
 	}
 	p.log.Debug("pattern template executed",
 		"trigger", trigger.Name,
@@ -277,7 +338,9 @@ func (p *Processor) runJenkinsJobLinkTrigger(ctx context.Context, evt webhook.Pu
 			"trigger", trigger.Name,
 			"pattern", pattern,
 			"err", err)
-		return
+		result.Outcome = history.ResultError
+		result.Error = err.Error()
+		return result
 	}
 
 	initialDelay := spec.EffectiveInitialDelay()
@@ -289,22 +352,27 @@ func (p *Processor) runJenkinsJobLinkTrigger(ctx context.Context, evt webhook.Pu
 		"poll_interval", spec.PollInterval,
 		"initial_delay", initialDelay)
 	jobFound, err := p.jc.WaitForJob(ctx, re, spec.JobRoot, spec.Timeout, spec.PollInterval, initialDelay)
-	if err == nil && jobFound != nil {
+	switch {
+	case err == nil && jobFound != nil:
 		p.log.Info("jenkins job detected",
 			"trigger", trigger.Name,
 			"job", jobFound.Name,
 			"url", jobFound.URL,
 			"full_name", jobFound.FullName)
-	} else if errors.Is(err, context.DeadlineExceeded) || jobFound == nil {
+		result.Outcome = history.ResultSuccess
+	case errors.Is(err, context.DeadlineExceeded) || (err == nil && jobFound == nil):
 		p.log.Warn("jenkins job not found within timeout",
 			"trigger", trigger.Name,
 			"pattern", pattern,
 			"timeout", spec.Timeout)
-	} else if err != nil {
+		result.Outcome = history.ResultFailure
+	default:
 		p.log.Error("error waiting for jenkins job",
 			"trigger", trigger.Name,
 			"pattern", pattern,
 			"err", err)
+		result.Outcome = history.ResultError
+		result.Error = err.Error()
 	}
 
 	var commentTemplate string
@@ -312,6 +380,8 @@ func (p *Processor) runJenkinsJobLinkTrigger(ctx context.Context, evt webhook.Pu
 		commentTemplate = spec.SuccessCommentTemplate
 		data["JobName"] = jobFound.Name
 		data["JobURL"] = jobFound.URL
+		result.JobName = jobFound.Name
+		result.JobURL = jobFound.URL
 		p.log.Debug("using success comment template",
 			"trigger", trigger.Name,
 			"template", commentTemplate,
@@ -330,7 +400,9 @@ func (p *Processor) runJenkinsJobLinkTrigger(ctx context.Context, evt webhook.Pu
 			"err", err,
 			"trigger", trigger.Name,
 			"template", commentTemplate)
-		return
+		result.Outcome = history.ResultError
+		result.Error = err.Error()
+		return result
 	}
 
 	p.log.Debug("comment template executed",
@@ -344,24 +416,29 @@ func (p *Processor) runJenkinsJobLinkTrigger(ctx context.Context, evt webhook.Pu
 			"repo", evt.Repository.FullName,
 			"pr_number", prNumber,
 			"trigger", trigger.Name)
-	} else {
-		p.log.Info("comment posted to Gitea",
-			"repo", evt.Repository.FullName,
-			"pr", prNumber,
-			"trigger", trigger.Name,
-			"comment_length", len(body))
+		result.Outcome = history.ResultError
+		result.Error = err.Error()
+		return result
 	}
+	p.log.Info("comment posted to Gitea",
+		"repo", evt.Repository.FullName,
+		"pr", prNumber,
+		"trigger", trigger.Name,
+		"comment_length", len(body))
+	result.CommentBody = body
+	return result
 }
 
 // runChecks выполняет проверки репозитория, привязанные к целевой ветке pull request,
 // и публикует результат статусом коммита head.
-func (p *Processor) runChecks(ctx context.Context, evt webhook.PullRequestEvent, rule config.RepositoryRule, prNumber int64) {
+func (p *Processor) runChecks(ctx context.Context, evt webhook.PullRequestEvent, rule config.RepositoryRule, prNumber int64) []history.CheckResult {
+	var results []history.CheckResult
 	if len(rule.Checks) == 0 {
-		return
+		return results
 	}
 	if !isCheckAction(evt.Action) {
 		p.log.Debug("skipping checks for action", "action", evt.Action)
-		return
+		return results
 	}
 
 	base := evt.PullRequest.Base.Ref
@@ -371,7 +448,7 @@ func (p *Processor) runChecks(ctx context.Context, evt webhook.PullRequestEvent,
 			"repo", evt.Repository.FullName,
 			"pr", prNumber,
 			"base", base)
-		return
+		return results
 	}
 
 	sha := evt.PullRequest.Head.SHA
@@ -379,7 +456,7 @@ func (p *Processor) runChecks(ctx context.Context, evt webhook.PullRequestEvent,
 		p.log.Error("pull request head sha is empty, cannot set commit status",
 			"repo", evt.Repository.FullName,
 			"pr", prNumber)
-		return
+		return results
 	}
 
 	needFiles := false
@@ -466,6 +543,7 @@ func (p *Processor) runChecks(ctx context.Context, evt webhook.PullRequestEvent,
 	}
 
 	for _, rule := range applicable {
+		checkStart := time.Now()
 		var (
 			outcome checks.Outcome
 			evalErr error
@@ -496,6 +574,7 @@ func (p *Processor) runChecks(ctx context.Context, evt webhook.PullRequestEvent,
 				outcome, evalErr = checks.Evaluate(rule, changes, commits)
 			}
 		}
+		errText := ""
 		if evalErr != nil {
 			p.log.Error("check evaluation failed",
 				"err", evalErr,
@@ -505,12 +584,36 @@ func (p *Processor) runChecks(ctx context.Context, evt webhook.PullRequestEvent,
 				State:       checks.StateError,
 				Description: "Не удалось выполнить проверку",
 			}
+			errText = evalErr.Error()
+		}
+		if outcome.State == checks.StateError && errText == "" {
+			switch {
+			case rule.Type == config.CheckTypeFileBlacklist && filesErr != nil:
+				errText = filesErr.Error()
+			case rule.Type == config.CheckTypeConventionalCommits && commitsErr != nil:
+				errText = commitsErr.Error()
+			case rule.Type == config.CheckTypeOpenPRs && openPRsErr != nil:
+				errText = openPRsErr.Error()
+			default:
+				errText = outcome.Description
+			}
 		}
 		p.publishCheckStatus(ctx, evt, prNumber, sha, rule, outcome)
 		if rule.Type == config.CheckTypeConventionalCommits && outcome.State == checks.StateFailure {
 			p.postConventionalFailureComment(ctx, evt, prNumber, rule, outcome)
 		}
+		results = append(results, history.CheckResult{
+			DeliveryID:  evt.DeliveryID,
+			Name:        rule.Name,
+			Type:        rule.Type,
+			Context:     rule.Context,
+			Outcome:     outcome.State,
+			Description: outcome.Description,
+			Error:       errText,
+			DurationMS:  time.Since(checkStart).Milliseconds(),
+		})
 	}
+	return results
 }
 
 func (p *Processor) postConventionalFailureComment(ctx context.Context, evt webhook.PullRequestEvent, prNumber int64, rule config.CheckRule, outcome checks.Outcome) {

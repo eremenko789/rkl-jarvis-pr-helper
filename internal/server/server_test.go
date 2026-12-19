@@ -39,6 +39,7 @@ func (r *trackingReader) Read([]byte) (int, error) {
 
 func TestHandleHealth_OK(t *testing.T) {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Server:  config.ServerConfig{ListenAddr: ":0"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g", Token: "t"},
@@ -171,7 +172,8 @@ func minimalPRPayload() []byte {
 
 func TestHandleWebhook_AcceptedNoSecret(t *testing.T) {
 	cfg := &config.Config{
-		Server: config.ServerConfig{ListenAddr: ":0", WorkerPoolSize: 1, QueueSize: 10},
+		Storage: config.StorageConfig{DSN: "postgres://test"},
+		Server:  config.ServerConfig{ListenAddr: ":0", WorkerPoolSize: 1, QueueSize: 10},
 		Repositories: []config.RepositoryRule{
 			{Name: "org/r"},
 		},
@@ -200,7 +202,8 @@ func TestHandleWebhook_AcceptedNoSecret(t *testing.T) {
 func TestHandleWebhook_AcceptedWithValidSignature(t *testing.T) {
 	secret := "webhook-secret"
 	cfg := &config.Config{
-		Server: config.ServerConfig{ListenAddr: ":0", WorkerPoolSize: 1, QueueSize: 10, WebhookSecret: secret},
+		Storage: config.StorageConfig{DSN: "postgres://test"},
+		Server:  config.ServerConfig{ListenAddr: ":0", WorkerPoolSize: 1, QueueSize: 10, WebhookSecret: secret},
 		Repositories: []config.RepositoryRule{
 			{Name: "org/r"},
 		},
@@ -231,7 +234,8 @@ func TestHandleWebhook_AcceptedWithValidSignature(t *testing.T) {
 
 func TestHandleWebhook_InvalidSignature(t *testing.T) {
 	cfg := &config.Config{
-		Server: config.ServerConfig{ListenAddr: ":0", WebhookSecret: "secret"},
+		Storage: config.StorageConfig{DSN: "postgres://test"},
+		Server:  config.ServerConfig{ListenAddr: ":0", WebhookSecret: "secret"},
 	}
 	cfg.Jenkins.BaseURL = "https://j"
 	cfg.Gitea.BaseURL = "https://g"
@@ -254,7 +258,8 @@ func TestHandleWebhook_InvalidSignature(t *testing.T) {
 
 func TestHandleWebhook_MissingSignature(t *testing.T) {
 	cfg := &config.Config{
-		Server: config.ServerConfig{ListenAddr: ":0", WebhookSecret: "secret"},
+		Storage: config.StorageConfig{DSN: "postgres://test"},
+		Server:  config.ServerConfig{ListenAddr: ":0", WebhookSecret: "secret"},
 	}
 	cfg.Jenkins.BaseURL = "https://j"
 	cfg.Gitea.BaseURL = "https://g"
@@ -275,7 +280,8 @@ func TestHandleWebhook_MissingSignature(t *testing.T) {
 }
 
 func TestHandleWebhook_UnsupportedEvent(t *testing.T) {
-	cfg := &config.Config{Server: config.ServerConfig{ListenAddr: ":0", WebhookSecret: "secret"}}
+	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"}, Server: config.ServerConfig{ListenAddr: ":0", WebhookSecret: "secret"}}
 	cfg.Jenkins.BaseURL = "https://j"
 	cfg.Gitea.BaseURL = "https://g"
 	cfg.Gitea.Token = "t"
@@ -302,7 +308,8 @@ func TestHandleWebhook_UnsupportedEvent(t *testing.T) {
 }
 
 func TestHandleWebhook_ReadBodyError(t *testing.T) {
-	cfg := &config.Config{Server: config.ServerConfig{ListenAddr: ":0"}}
+	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"}, Server: config.ServerConfig{ListenAddr: ":0"}}
 	cfg.Jenkins.BaseURL = "https://j"
 	cfg.Gitea.BaseURL = "https://g"
 	cfg.Gitea.Token = "t"
@@ -323,7 +330,8 @@ func TestHandleWebhook_ReadBodyError(t *testing.T) {
 }
 
 func TestHandleWebhook_InvalidJSON(t *testing.T) {
-	cfg := &config.Config{Server: config.ServerConfig{ListenAddr: ":0"}}
+	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"}, Server: config.ServerConfig{ListenAddr: ":0"}}
 	cfg.Jenkins.BaseURL = "https://j"
 	cfg.Gitea.BaseURL = "https://g"
 	cfg.Gitea.Token = "t"
@@ -351,6 +359,7 @@ func TestRun_ListenAndServeError(t *testing.T) {
 	port := ln.Addr().(*net.TCPAddr).Port
 
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Server:  config.ServerConfig{ListenAddr: ":" + strconv.Itoa(port)},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g", Token: "t"},
@@ -381,7 +390,8 @@ func TestRun_ListenAndServeError(t *testing.T) {
 
 func TestHandleWebhook_EnqueueFails(t *testing.T) {
 	cfg := &config.Config{
-		Server: config.ServerConfig{ListenAddr: ":0", WorkerPoolSize: 1, QueueSize: 10},
+		Storage: config.StorageConfig{DSN: "postgres://test"},
+		Server:  config.ServerConfig{ListenAddr: ":0", WorkerPoolSize: 1, QueueSize: 10},
 		Repositories: []config.RepositoryRule{
 			{Name: "org/r"},
 		},
@@ -407,6 +417,7 @@ func TestHandleWebhook_EnqueueFails(t *testing.T) {
 
 func newMetricsTestConfig(token, secret string) *config.Config {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Server: config.ServerConfig{
 			ListenAddr:     ":0",
 			WorkerPoolSize: 1,

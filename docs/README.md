@@ -1,6 +1,6 @@
 # Документация проекта Gitea–Jenkins Webhook Bridge
 
-Сервис принимает вебхуки Gitea о pull request, выполняет проверки из `repositories[].checks` и применимые триггеры из `repositories[].triggers`.
+Сервис принимает вебхуки Gitea о pull request, выполняет проверки из `repositories[].checks` и применимые триггеры из `repositories[].triggers`, сохраняет историю и статистику в PostgreSQL и предоставляет веб-панель администрирования.
 
 ## Источники истины
 
@@ -14,12 +14,12 @@
 |----------|------------|
 | [architecture.md](architecture.md) | Компоненты, пакеты и поток обработки события |
 | [configuration.md](configuration.md) | Структура конфигурации и ссылки на её описание |
-| [setup.md](setup.md) | Быстрый старт, локальный запуск, Docker, настройка Gitea и Jenkins |
+| [setup.md](setup.md) | Быстрый старт, PostgreSQL, панель, локальный запуск, Docker, настройка Gitea и Jenkins |
 | [requirements.md](requirements.md) | Версия Go, окружение и внешние зависимости |
 | [developer-rules.md](developer-rules.md) | Команды Makefile, CI, тесты и релизы |
 | [conventions.md](conventions.md) | Именование, обработка ошибок, логирование и стиль кода |
-| [test/README.md](test/README.md) | Запуск тестов |
-| [test/e2e.md](test/e2e.md) | Локальный E2E-стенд Gitea + Jenkins |
+| [test/README.md](test/README.md) | Запуск тестов и переменные окружения интеграционных тестов |
+| [test/e2e.md](test/e2e.md) | Локальный E2E-стенд Gitea + Jenkins + PostgreSQL |
 
 ## Спецификации OpenSpec
 
@@ -36,3 +36,16 @@
 | [file-blacklist-check](../openspec/specs/file-blacklist-check/spec.md) | Проверка `file_blacklist` |
 | [conventional-commits-check](../openspec/specs/conventional-commits-check/spec.md) | Проверка `conventional_commits` |
 | [open-prs-check](../openspec/specs/open-prs-check/spec.md) | Проверка `open_prs` |
+
+### Активное изменение `add-admin-panel`
+
+Требования к панели администрирования, истории, статистике, PostgreSQL и каталогу Gitea находятся в дельта-спецификациях активного изменения:
+
+- [admin-panel](../openspec/changes/add-admin-panel/specs/admin-panel/spec.md)
+- [repository-rule-management](../openspec/changes/add-admin-panel/specs/repository-rule-management/spec.md)
+- [postgres-storage](../openspec/changes/add-admin-panel/specs/postgres-storage/spec.md)
+- [webhook-history](../openspec/changes/add-admin-panel/specs/webhook-history/spec.md)
+- [statistics](../openspec/changes/add-admin-panel/specs/statistics/spec.md)
+- [gitea-repository-catalog](../openspec/changes/add-admin-panel/specs/gitea-repository-catalog/spec.md)
+
+После архивации изменения спецификации переносятся в `openspec/specs/`.

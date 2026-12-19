@@ -146,10 +146,11 @@ func TestEvaluate_MissingSpec(t *testing.T) {
 
 func compiledRule(name string, branches []string) config.CheckRule {
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{{
-			Name:   "org/repo",
+			Name: "org/repo",
 			Checks: []config.CheckRule{{
 				Name:           name,
 				Type:           config.CheckTypeFileBlacklist,
@@ -167,10 +168,11 @@ func compiledRule(name string, branches []string) config.CheckRule {
 func fileRule(t *testing.T, patterns []string) config.CheckRule {
 	t.Helper()
 	cfg := &config.Config{
+		Storage: config.StorageConfig{DSN: "postgres://test"},
 		Jenkins: config.JenkinsConfig{BaseURL: "https://j.example.com"},
 		Gitea:   config.GiteaConfig{BaseURL: "https://g.example.com", Token: "t"},
 		Repositories: []config.RepositoryRule{{
-			Name:   "org/repo",
+			Name: "org/repo",
 			Checks: []config.CheckRule{{
 				Name:           "forbidden",
 				Type:           config.CheckTypeFileBlacklist,

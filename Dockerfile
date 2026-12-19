@@ -14,11 +14,12 @@ WORKDIR /app
 
 COPY --from=builder /out/webhook-service /usr/local/bin/webhook-service
 COPY config.example.yaml /etc/webhook/config.yaml
+RUN mkdir -p /etc/webhook/backups && chmod 755 /etc/webhook /etc/webhook/backups
 # COPY certs/ /usr/local/share/ca-certificates
 # RUN update-ca-certificates
 
 ENV CONFIG_FILE=/etc/webhook/config.yaml
 
-EXPOSE 8080
+EXPOSE 8080 8081
 
 ENTRYPOINT ["webhook-service", "run", "-config", "/etc/webhook/config.yaml", "--debug"]

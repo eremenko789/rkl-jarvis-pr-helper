@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,9 +17,11 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/example/gitea-jenkins-webhook/internal/config"
+	"github.com/example/gitea-jenkins-webhook/internal/history"
 	"github.com/example/gitea-jenkins-webhook/internal/metrics"
 	"github.com/example/gitea-jenkins-webhook/internal/processor"
 	"github.com/example/gitea-jenkins-webhook/pkg/webhook"
@@ -39,10 +43,24 @@ func WithMetrics(m *metrics.Metrics) Option {
 	}
 }
 
+// HistoryRecorder сохраняет входящие вебхуки и исправления их исхода.
+type HistoryRecorder interface {
+	SubmitDelivery(history.Delivery) bool
+	SubmitOutcomeUpdate(id string, httpStatus int, outcome, rejectReason string) bool
+}
+
+// WithHistory передаёт серверу запись входящих вебхуков в историю.
+func WithHistory(h HistoryRecorder) Option {
+	return func(s *Server) {
+		s.history = h
+	}
+}
+
 // Server представляет HTTP-сервер для обработки вебхуков от Gitea.
 type Server struct {
 	cfg       *config.Config
 	processor *processor.Processor
+	history   HistoryRecorder
 	server    *http.Server
 	log       *slog.Logger
 	metrics   *metrics.Metrics
@@ -142,10 +160,28 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	s.log.Debug("webhook request headers", "headers", r.Header)
 
 	event := r.Header.Get(headerEvent)
+	delivery := history.Delivery{
+		ID:             newDeliveryID(),
+		ReceivedAt:     time.Now().UTC(),
+		EventHeader:    event,
+		RemoteAddr:     r.RemoteAddr,
+		RequestHeaders: flattenRequestHeaders(r.Header),
+	}
+	submitRejected := func(status int, reason string) {
+		if s.history == nil {
+			return
+		}
+		rejected := delivery
+		rejected.HTTPStatus = status
+		rejected.Outcome = history.OutcomeRejected
+		rejected.RejectReason = reason
+		s.history.SubmitDelivery(rejected)
+	}
 	s.log.Debug("webhook event type", "event", event)
 	if event != "pull_request" {
 		s.log.Info("unsupported gitea event", "event", event)
 		s.metrics.RecordWebhookRejected(metrics.ReasonUnsupportedEvent)
+		submitRejected(http.StatusBadRequest, history.RejectReasonUnsupportedEvent)
 		http.Error(w, "unsupported event", http.StatusBadRequest)
 		return
 	}
@@ -154,10 +190,12 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("read webhook body", "err", err)
 		s.metrics.RecordWebhookRejected(metrics.ReasonInvalidBody)
+		submitRejected(http.StatusBadRequest, history.RejectReasonInvalidBody)
 		http.Error(w, "failed to read body", http.StatusBadRequest)
 		return
 	}
 	defer r.Body.Close()
+	delivery.RequestBody = string(body)
 
 	s.log.Debug("webhook request body", "body", string(body), "size_bytes", len(body))
 
@@ -167,6 +205,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		if err := verifySignature(body, signature, s.cfg.Server.WebhookSecret); err != nil {
 			s.log.Warn("invalid webhook signature", "err", err)
 			s.metrics.RecordWebhookRejected(metrics.ReasonInvalidSignature)
+			submitRejected(http.StatusUnauthorized, history.RejectReasonInvalidSignature)
 			http.Error(w, "invalid signature", http.StatusUnauthorized)
 			return
 		}
@@ -179,10 +218,17 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&prEvent); err != nil {
 		s.log.Error("decode webhook payload", "err", err)
 		s.metrics.RecordWebhookRejected(metrics.ReasonInvalidPayload)
+		submitRejected(http.StatusBadRequest, history.RejectReasonInvalidPayload)
 		http.Error(w, "invalid payload", http.StatusBadRequest)
 		return
 	}
 	prEvent.Timestamp = time.Now()
+	prEvent.DeliveryID = delivery.ID
+	delivery.Repository = prEvent.Repository.FullName
+	delivery.Organization = organizationFromFullName(prEvent.Repository.FullName)
+	delivery.Action = prEvent.Action
+	delivery.PRNumber = effectivePullRequestNumber(prEvent)
+	delivery.Sender = prEvent.Sender.Login
 
 	s.log.Info("webhook payload decoded",
 		"action", prEvent.Action,
@@ -193,8 +239,18 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		"event", prEvent,
 		"timestamp", prEvent.Timestamp)
 
+	delivery.HTTPStatus = http.StatusAccepted
+	delivery.Outcome = history.OutcomeAccepted
+	submitted := false
+	if s.history != nil {
+		submitted = s.history.SubmitDelivery(delivery)
+	}
+
 	if err := s.processor.Enqueue(prEvent); err != nil {
 		s.log.Error("enqueue event", "err", err)
+		if submitted && s.history != nil {
+			s.history.SubmitOutcomeUpdate(delivery.ID, http.StatusServiceUnavailable, history.OutcomeRejected, history.RejectReasonQueueUnavailable)
+		}
 		s.metrics.RecordWebhookRejected(metrics.ReasonQueueUnavailable)
 		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 		return
@@ -206,6 +262,46 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	s.metrics.RecordWebhookAccepted()
 	w.WriteHeader(http.StatusAccepted)
 	s.log.Debug("webhook response sent", "status", http.StatusAccepted)
+}
+
+var deliveryFallbackCounter atomic.Uint64
+
+func newDeliveryID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		n := deliveryFallbackCounter.Add(1)
+		binary.BigEndian.PutUint64(b[:8], uint64(time.Now().UnixNano()))
+		binary.BigEndian.PutUint64(b[8:], n)
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func flattenRequestHeaders(headers http.Header) map[string]string {
+	if len(headers) == 0 {
+		return map[string]string{}
+	}
+	result := make(map[string]string, len(headers))
+	for key, values := range headers {
+		result[key] = strings.Join(values, ", ")
+	}
+	return result
+}
+
+func organizationFromFullName(fullName string) string {
+	owner, _, ok := strings.Cut(fullName, "/")
+	if !ok {
+		return ""
+	}
+	return owner
+}
+
+func effectivePullRequestNumber(evt webhook.PullRequestEvent) int64 {
+	if evt.PullRequest.Number != 0 {
+		return evt.PullRequest.Number
+	}
+	return evt.Number
 }
 
 // handleMetrics обрабатывает GET /metrics: при заданном metrics.auth_token

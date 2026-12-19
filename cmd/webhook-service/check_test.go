@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,8 +18,16 @@ import (
 
 const webhookSecretWarning = "⚠ Warning: server.webhook_secret is not set; webhook signature verification is disabled"
 
+type fakeCheckStore struct{}
+
+func (fakeCheckStore) Ping(context.Context) error { return nil }
+func (fakeCheckStore) Close()                     {}
+
 func TestMain(m *testing.M) {
 	slog.SetDefault(newDiscardLogger())
+	openStoreForCheck = func(context.Context, string, *slog.Logger) (checkStore, error) {
+		return fakeCheckStore{}, nil
+	}
 	os.Exit(m.Run())
 }
 
@@ -84,6 +93,7 @@ func TestValidateServerConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := &config.Config{
+				Storage: config.StorageConfig{DSN: "postgres://test"},
 				Server: config.ServerConfig{
 					ListenAddr:     ":8080",
 					WorkerPoolSize: 4,
@@ -138,7 +148,7 @@ func TestRunCheck_EmptyWebhookSecretWarnsAndContinues(t *testing.T) {
 		`  ✓ Job root "folder" exists in Jenkins`,
 		`  ✓ Found 1 job(s) in root "folder"`,
 		"  ✓ Job pattern matches at least one job",
-		"Summary: 9 checks passed, 0 errors, 1 warnings",
+		"Summary: 10 checks passed, 0 errors, 1 warnings",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected output to contain %q:\n%s", want, out)
@@ -172,7 +182,7 @@ func TestRunCheck_SetWebhookSecretDoesNotWarn(t *testing.T) {
 		"✓ Gitea is accessible at " + giteaServer.URL,
 		"  ✓ Repository org/repo exists in Gitea",
 		"  ✓ Job pattern matches at least one job",
-		"Summary: 9 checks passed, 0 errors, 0 warnings",
+		"Summary: 10 checks passed, 0 errors, 0 warnings",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected output to contain %q:\n%s", want, out)
@@ -251,6 +261,8 @@ jenkins:
 gitea:
   base_url: "%s"
   token: "test-token"
+storage:
+  dsn: "postgres://user:pass@localhost:5432/db"
 repositories:
   - name: "org/missing"
     triggers:
@@ -291,7 +303,7 @@ repositories:
 	for _, want := range []string{
 		"  ✗ Repository org/missing does not exist in Gitea",
 		"  ✓ Repository org/ok exists in Gitea",
-		"Summary: 8 checks passed, 1 errors, 1 warnings",
+		"Summary: 9 checks passed, 1 errors, 1 warnings",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("expected output to contain %q:\n%s", want, out)
@@ -355,6 +367,8 @@ jenkins:
 gitea:
   base_url: "%s"
   token: "test-token"
+storage:
+  dsn: "postgres://user:pass@localhost:5432/db"
 repositories:
   - name: "org/repo"
     triggers:
@@ -400,6 +414,8 @@ jenkins:
 gitea:
   base_url: "%s"
   token: "test-token"
+storage:
+  dsn: "postgres://user:pass@localhost:5432/db"
 repositories:
   - name: "org/repo"
     triggers:
@@ -439,6 +455,8 @@ jenkins:
 gitea:
   base_url: "%s"
   token: "test-token"
+storage:
+  dsn: "postgres://user:pass@localhost:5432/db"
 repositories:
 %s
 `, jenkinsURL, giteaURL, repositoriesYAML)
@@ -489,7 +507,7 @@ func TestRunCheck_NoJenkinsTriggersSkipsChecks(t *testing.T) {
 			t.Fatalf("did not expect %q in output when no triggers:\n%s", unwanted, out)
 		}
 	}
-	if !strings.Contains(out, "Summary: 6 checks passed, 0 errors, 0 warnings") {
+	if !strings.Contains(out, "Summary: 7 checks passed, 0 errors, 0 warnings") {
 		t.Fatalf("unexpected summary:\n%s", out)
 	}
 	for _, path := range jenkinsPaths {
@@ -537,7 +555,7 @@ func TestRunCheck_MultipleTriggersCheckedInOrder(t *testing.T) {
 	if strings.Count(out, "  ✓ Job pattern matches at least one job") != 2 {
 		t.Fatalf("expected both triggers pattern checks to pass:\n%s", out)
 	}
-	if !strings.Contains(out, "Summary: 11 checks passed, 0 errors, 0 warnings") {
+	if !strings.Contains(out, "Summary: 12 checks passed, 0 errors, 0 warnings") {
 		t.Fatalf("unexpected summary:\n%s", out)
 	}
 }
@@ -575,7 +593,7 @@ func TestRunCheck_TriggerJobRootErrorDoesNotStopOthers(t *testing.T) {
 	if brokenIdx < 0 || goodIdx < 0 || brokenIdx > goodIdx {
 		t.Fatalf("expected broken trigger error followed by next trigger check:\n%s", out)
 	}
-	if !strings.Contains(out, "Summary: 9 checks passed, 1 errors, 0 warnings") {
+	if !strings.Contains(out, "Summary: 10 checks passed, 1 errors, 0 warnings") {
 		t.Fatalf("unexpected summary:\n%s", out)
 	}
 }
@@ -707,6 +725,8 @@ jenkins:
 gitea:
   base_url: "%s"
   token: "test-token"
+storage:
+  dsn: "postgres://user:pass@localhost:5432/db"
 repositories:
   - name: "org/repo"
     triggers:
