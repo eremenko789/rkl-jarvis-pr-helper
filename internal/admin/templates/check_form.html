@@ -1,5 +1,10 @@
 {{define "content"}}
-<h2>{{if .Form.OriginalName}}Проверка{{else}}Новая проверка{{end}} для {{.Form.Repo}}</h2>
+<div class="page-head">
+  <div>
+    <h2>{{if .Form.OriginalName}}Проверка{{else}}Новая проверка{{end}} для {{.Form.Repo}}</h2>
+    <p class="page-lead">Правило публикует отдельный статус коммита для подходящих целевых веток. Набор полей зависит от типа проверки.</p>
+  </div>
+</div>
 <section class="card">
 <form method="post" action="{{.Form.ActionURL}}" class="stack">
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
@@ -18,14 +23,16 @@
     </label>
   </div>
   <label class="checkbox"><input type="checkbox" name="enabled" value="1" {{if .Form.Enabled}}checked{{end}}> Включена</label>
-  <label>Context <input type="text" name="context" value="{{.Form.Context}}"></label>
+  <div class="grid2">
+    <label>Context <input type="text" name="context" value="{{.Form.Context}}" placeholder="checks/имя-правила"></label>
+    <label>Целевые ветки (по одной на строку)
+      <textarea name="target_branches" rows="3">{{.Form.TargetBranchesText}}</textarea>
+    </label>
+  </div>
   <div class="grid2">
     <label>Успешное описание <input type="text" name="success_description" value="{{.Form.SuccessDescription}}"></label>
     <label>Описание неуспеха <input type="text" name="failure_description" value="{{.Form.FailureDescription}}"></label>
   </div>
-  <label>Целевые ветки (по одной на строку)
-    <textarea name="target_branches" rows="3">{{.Form.TargetBranchesText}}</textarea>
-  </label>
 
   <fieldset data-check-type="file_blacklist">
     <legend>file_blacklist</legend>
@@ -51,9 +58,9 @@
     <label>skip_description <input type="text" name="skip_description" value="{{.Form.SkipDescription}}"></label>
   </fieldset>
 
-  <div class="actions">
-    <button type="submit">Сохранить</button>
-    <a href="/repositories">Отмена</a>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Сохранить</button>
+    <a class="btn btn-secondary" href="/repositories">Отмена</a>
   </div>
 </form>
 </section>

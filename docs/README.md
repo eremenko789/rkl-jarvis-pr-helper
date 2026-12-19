@@ -14,6 +14,7 @@
 |----------|------------|
 | [architecture.md](architecture.md) | Компоненты, пакеты и поток обработки события |
 | [configuration.md](configuration.md) | Структура конфигурации и ссылки на её описание |
+| [admin-ui.md](admin-ui.md) | Дизайн-система админ-панели: токены, компоненты, каркас и локальные ассеты |
 | [setup.md](setup.md) | Быстрый старт, PostgreSQL, панель, локальный запуск, Docker, настройка Gitea и Jenkins |
 | [requirements.md](requirements.md) | Версия Go, окружение и внешние зависимости |
 | [developer-rules.md](developer-rules.md) | Команды Makefile, CI, тесты и релизы |

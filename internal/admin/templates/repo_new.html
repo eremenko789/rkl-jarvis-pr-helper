@@ -1,15 +1,21 @@
 {{define "content"}}
-<h2>Новый репозиторий</h2>
+<div class="page-head">
+  <div>
+    <h2>Новый репозиторий</h2>
+    <p class="page-lead">Добавьте правило для репозитория из каталога Gitea или вручную. После создания можно настроить проверки и триггеры.</p>
+  </div>
+</div>
 <section class="card narrow">
   <form method="post" action="/repositories/new" class="stack">
     <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
     <input type="hidden" name="base_hash" value="{{.BaseHash}}">
     <label>Полное имя репозитория (owner/repo)
       <input type="text" name="name" value="{{.Name}}" placeholder="org/repo" required>
+      <span class="hint">Например: my-org/my-repo</span>
     </label>
-    <div class="actions">
-      <button type="submit">Добавить</button>
-      <a href="/repositories">Отмена</a>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Добавить</button>
+      <a class="btn btn-secondary" href="/repositories">Отмена</a>
     </div>
   </form>
 </section>

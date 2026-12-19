@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -17,6 +18,50 @@ func TestAdminCSSHidesHiddenFieldsets(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "[hidden] { display: none !important; }") {
 		t.Fatal("admin.css must explicitly hide elements with hidden attribute despite fieldset display rule")
+	}
+}
+
+func TestAdminDesignSystemAssetsServed(t *testing.T) {
+	env := newAdminTestEnv(t)
+	for _, asset := range []struct {
+		path    string
+		markers []string
+	}{
+		{"/static/admin.css", []string{"--rk-red: #dc2828", "@font-face", ".metric-grid", ".badge-success"}},
+		{"/static/favicon.svg", []string{"#dc2828"}},
+		{"/static/fonts/roboto-latin.woff2", nil},
+		{"/static/fonts/roboto-cyrillic.woff2", nil},
+	} {
+		resp := env.get(asset.path, nil)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("GET %s status=%d", asset.path, resp.Code)
+		}
+		body := resp.Body.String()
+		for _, marker := range asset.markers {
+			if !strings.Contains(body, marker) {
+				t.Fatalf("%s missing %q", asset.path, marker)
+			}
+		}
+		if len(body) == 0 {
+			t.Fatalf("%s is empty", asset.path)
+		}
+	}
+	login := env.get("/login", nil)
+	for _, want := range []string{"REDKIT LAB", "auth-card", "brand-mark"} {
+		if !strings.Contains(login.Body.String(), want) {
+			t.Fatalf("login page missing %q", want)
+		}
+	}
+}
+
+func TestAdminLayoutUsesSidebarAndDesignClasses(t *testing.T) {
+	env := newAdminTestEnv(t)
+	cookie, _ := env.login("admin", "super-secret-password", nil)
+	body := env.get("/", cookie).Body.String()
+	for _, want := range []string{`class="shell"`, `class="sidebar"`, `class="topbar"`, `class="brand-mark"`, `class="page-head"`, `class="card"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("layout missing %q", want)
+		}
 	}
 }
 

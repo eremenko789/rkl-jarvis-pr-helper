@@ -1,7 +1,12 @@
 {{define "content"}}
-<h2>Подтверждение удаления</h2>
+<div class="page-head">
+  <div>
+    <h2>Подтверждение удаления</h2>
+    <p class="page-lead">Перед удалением будет создан бэкап конфигурации. При необходимости правило можно будет восстановить из бэкапа.</p>
+  </div>
+</div>
 <section class="card narrow">
-  <p>Удалить правило?</p>
+  <div class="callout warning">Удалить правило? Проверьте параметры перед подтверждением.</div>
   <dl class="kv">
     <dt>Тип</dt><dd>{{.Kind}}</dd>
     <dt>Репозиторий</dt><dd>{{.Repo}}</dd>
@@ -13,9 +18,9 @@
     <input type="hidden" name="kind" value="{{.Kind}}">
     <input type="hidden" name="repo" value="{{.Repo}}">
     <input type="hidden" name="name" value="{{.Name}}">
-    <div class="actions">
-      <button type="submit">Удалить</button>
-      <a href="/repositories">Отмена</a>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-danger">Удалить</button>
+      <a class="btn btn-secondary" href="/repositories">Отмена</a>
     </div>
   </form>
 </section>

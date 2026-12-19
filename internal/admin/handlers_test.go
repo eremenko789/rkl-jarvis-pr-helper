@@ -415,6 +415,10 @@ func TestHistoryPagesHandlers(t *testing.T) {
 	if strings.Contains(dBody, "<b>hello</b>") || !strings.Contains(dBody, "&lt;b&gt;hello&lt;/b&gt;") {
 		t.Fatal("history body must be HTML-escaped")
 	}
+	if strings.Count(dBody, "<table") != strings.Count(dBody, `class="table-wrap"`) {
+		t.Fatalf("all history detail tables must be wrapped in .table-wrap: tables=%d wraps=%d",
+			strings.Count(dBody, "<table"), strings.Count(dBody, `class="table-wrap"`))
+	}
 	// Not found.
 	env.history.detail = nil
 	env.history.detailErr = history.ErrNotFound
@@ -527,6 +531,10 @@ func TestStatisticsPageHandlers(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("statistics page missing %q", want)
 		}
+	}
+	if strings.Count(body, "<table") != strings.Count(body, `class="table-wrap"`) {
+		t.Fatalf("all statistics tables must be wrapped in .table-wrap: tables=%d wraps=%d",
+			strings.Count(body, "<table"), strings.Count(body, `class="table-wrap"`))
 	}
 	// 24h period.
 	env.get("/statistics?period=24h", cookie)

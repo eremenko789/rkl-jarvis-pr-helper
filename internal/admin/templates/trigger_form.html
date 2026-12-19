@@ -1,5 +1,10 @@
 {{define "content"}}
-<h2>{{if .Form.OriginalName}}Триггер{{else}}Новый триггер{{end}} для {{.Form.Repo}}</h2>
+<div class="page-head">
+  <div>
+    <h2>{{if .Form.OriginalName}}Триггер{{else}}Новый триггер{{end}} для {{.Form.Repo}}</h2>
+    <p class="page-lead">Триггер запускается для выбранных событий pull request и целевых веток, затем ищет задачу Jenkins и публикует комментарий.</p>
+  </div>
+</div>
 <section class="card">
 <form method="post" action="{{.Form.ActionURL}}" class="stack">
   <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
@@ -28,8 +33,8 @@
     <textarea name="target_branches" rows="3">{{.Form.TargetBranchesText}}</textarea>
   </label>
   <div class="grid2">
-    <label>job_root <input type="text" name="job_root" value="{{.Form.JobRoot}}"></label>
-    <label>job_pattern <input type="text" name="job_pattern" value="{{.Form.JobPattern}}" required></label>
+    <label>job_root <input type="text" name="job_root" value="{{.Form.JobRoot}}" placeholder="Корень Jenkins"></label>
+    <label>job_pattern <input type="text" name="job_pattern" value="{{.Form.JobPattern}}" placeholder="^PR-{{"{{"}} .Number {{"}}"}}-build$" required></label>
   </div>
   <div class="grid3">
     <label>initial_delay <input type="text" name="initial_delay" value="{{.Form.InitialDelay}}" placeholder="10s"></label>
@@ -39,9 +44,9 @@
   <label>success_comment_template <input type="text" name="success_comment_template" value="{{.Form.SuccessCommentTemplate}}"></label>
   <label>failure_comment_template <input type="text" name="failure_comment_template" value="{{.Form.FailureCommentTemplate}}"></label>
 
-  <div class="actions">
-    <button type="submit">Сохранить</button>
-    <a href="/repositories">Отмена</a>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Сохранить</button>
+    <a class="btn btn-secondary" href="/repositories">Отмена</a>
   </div>
 </form>
 </section>

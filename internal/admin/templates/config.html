@@ -1,5 +1,10 @@
 {{define "content"}}
-<h2>Текущая конфигурация</h2>
+<div class="page-head">
+  <div>
+    <h2>Текущая конфигурация</h2>
+    <p class="page-lead">Действующие глобальные настройки и правила репозиториев. Секреты скрыты, глобальные секции доступны только для просмотра.</p>
+  </div>
+</div>
 {{with .Config}}
 <section class="card">
   <h3>Сервер и панель</h3>
@@ -34,30 +39,30 @@
   {{if .Repositories}}
   {{range .Repositories}}
   <div class="rule-block">
-    <h4>{{.Name}} — {{if .IsEnabled}}включён{{else}}отключён{{end}}</h4>
-    <p>Проверки:</p>
+    <h4>{{.Name}} — <span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включён{{else}}отключён{{end}}</span></h4>
+    <p class="muted">Проверки:</p>
     <ul>
       {{range .Checks}}
-      <li>{{.Name}} ({{.Type}}) — {{if .IsEnabled}}включена{{else}}отключена{{end}}{{if .Context}} · context: {{.Context}}{{end}}</li>
+      <li>{{.Name}} ({{.Type}}) — <span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включена{{else}}отключена{{end}}</span>{{if .Context}} · context: <code>{{.Context}}</code>{{end}}</li>
       {{else}}
-      <li>нет проверок</li>
+      <li class="muted">нет проверок</li>
       {{end}}
     </ul>
-    <p>Триггеры:</p>
+    <p class="muted">Триггеры:</p>
     <ul>
       {{range .Triggers}}
-      <li>{{.Name}} ({{.Type}}) — {{if .IsEnabled}}включён{{else}}отключён{{end}} · события: {{join .Events ", "}}{{if .JenkinsJobLink}} · pattern: {{.JenkinsJobLink.JobPattern}}{{end}}</li>
+      <li>{{.Name}} ({{.Type}}) — <span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включён{{else}}отключён{{end}}</span> · события: {{join .Events ", "}}{{if .JenkinsJobLink}} · pattern: <code>{{.JenkinsJobLink.JobPattern}}</code>{{end}}</li>
       {{else}}
-      <li>нет триггеров</li>
+      <li class="muted">нет триггеров</li>
       {{end}}
     </ul>
   </div>
   {{end}}
   {{else}}
-  <p>Репозитории не настроены.</p>
+  <div class="empty-state">Репозитории не настроены.</div>
   {{end}}
 </section>
 {{else}}
-<p>Конфигурация недоступна.</p>
+<div class="empty-state">Конфигурация недоступна.</div>
 {{end}}
 {{end}}

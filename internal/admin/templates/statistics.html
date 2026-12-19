@@ -1,5 +1,10 @@
 {{define "content"}}
-<h2>Статистика по организациям и репозиториям</h2>
+<div class="page-head">
+  <div>
+    <h2>Статистика по организациям и репозиториям</h2>
+    <p class="page-lead">Сводка по сохранённой истории вебхуков: статусы, длительность обработки, события, правила и причины ошибок.</p>
+  </div>
+</div>
 <section class="card">
 <form method="get" action="/statistics" class="filters">
   <label>Период
@@ -14,22 +19,36 @@
   <label>До <input type="text" name="to" value="{{.ToValue}}" placeholder="2026-01-02T00:00"></label>
   <label>Организация <input type="text" name="organization" value="{{.Organization}}"></label>
   <label>Репозиторий <input type="text" name="repository" value="{{.Repository}}"></label>
-  <button type="submit">Показать</button>
+  <button type="submit" class="btn btn-primary">Показать</button>
 </form>
 </section>
 {{if .Report}}
 {{if .Empty}}
-<p>Нет данных за выбранный период.</p>
+<div class="empty-state">Нет данных за выбранный период.</div>
 {{else}}
 {{$totals := .Report.Totals}}
+<div class="metric-grid">
+  <div class="metric-card accent"><span class="metric-label">Принято</span><span class="metric-value">{{$totals.Status.Accepted}}</span></div>
+  <div class="metric-card"><span class="metric-label">Обработано</span><span class="metric-value">{{$totals.Status.Processed}}</span></div>
+  <div class="metric-card"><span class="metric-label">Проигнорировано</span><span class="metric-value">{{$totals.Status.Ignored}}</span></div>
+  <div class="metric-card"><span class="metric-label">Отклонено</span><span class="metric-value">{{$totals.Status.Rejected}}</span></div>
+  <div class="metric-card">
+    <span class="metric-label">Средняя обработка</span>
+    <span class="metric-value">{{if $totals.Duration.HasData}}{{formatMS $totals.Duration.AvgMS}} <small>мс</small>{{else}}—{{end}}</span>
+    <span class="metric-note">p95: {{if $totals.Duration.HasData}}{{formatMS $totals.Duration.P95MS}} мс{{else}}—{{end}}</span>
+  </div>
+</div>
 <section class="card">
   <h3>Общие итоги</h3>
-  <p>Период: {{formatTime .Report.From}} — {{formatTime .Report.To}}</p>
+  <p class="muted">Период: {{formatTime .Report.From}} — {{formatTime .Report.To}}</p>
+  <div class="table-wrap">
   <table>
     <thead><tr><th>Принято</th><th>Обработано</th><th>Проигнорировано</th><th>Отклонено</th></tr></thead>
     <tbody><tr><td>{{$totals.Status.Accepted}}</td><td>{{$totals.Status.Processed}}</td><td>{{$totals.Status.Ignored}}</td><td>{{$totals.Status.Rejected}}</td></tr></tbody>
   </table>
+  </div>
   <h4>Отклонения по причинам</h4>
+  <div class="table-wrap">
   <table>
     <thead><tr><th>unsupported_event</th><th>invalid_body</th><th>invalid_signature</th><th>invalid_payload</th><th>queue_unavailable</th></tr></thead>
     <tbody><tr>
@@ -40,7 +59,9 @@
       <td>{{index $totals.Status.RejectedByReason "queue_unavailable"}}</td>
     </tr></tbody>
   </table>
+  </div>
   <h4>Игнорирование по причинам</h4>
+  <div class="table-wrap">
   <table>
     <thead><tr><th>empty_repository</th><th>unconfigured_repository</th><th>disabled_repository</th></tr></thead>
     <tbody><tr>
@@ -49,15 +70,17 @@
       <td>{{index $totals.Status.IgnoredByReason "disabled_repository"}}</td>
     </tr></tbody>
   </table>
+  </div>
   <h4>Длительность обработки</h4>
   {{if $totals.Duration.HasData}}
   <p>Средняя: {{formatMS $totals.Duration.AvgMS}} мс · p95: {{formatMS $totals.Duration.P95MS}} мс · максимум: {{formatMS $totals.Duration.MaxMS}} мс · событий: {{$totals.Duration.Count}}</p>
   {{else}}
-  <p>Нет обработанных событий за период.</p>
+  <p class="muted">Нет обработанных событий за период.</p>
   {{end}}
 </section>
 <section class="card">
   <h3>Организации и репозитории</h3>
+  <div class="table-wrap">
   <table>
     <thead><tr><th>Организация / репозиторий</th><th>Принято</th><th>Отклонено</th><th>Обработано</th><th>Проигнорировано</th><th>Средняя, мс</th><th>p95, мс</th><th>Максимум, мс</th></tr></thead>
     <tbody>
@@ -75,51 +98,70 @@
     {{end}}
     </tbody>
   </table>
+  </div>
 </section>
 <section class="card">
   <h3>Распределение по событиям (общие итоги)</h3>
   {{if $totals.Actions}}
+  <div class="table-wrap">
   <table><thead><tr><th>Действие</th><th>Количество</th></tr></thead>
   <tbody>{{range $totals.Actions}}<tr><td>{{.Action}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
-  {{else}}<p>Нет событий.</p>{{end}}
+  </div>
+  {{else}}<p class="muted">Нет событий.</p>{{end}}
 </section>
 <section class="card">
   <h3>Применение правил (общие итоги)</h3>
   {{if $totals.RuleResults}}
+  <div class="table-wrap">
   <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Исход</th><th>Количество</th></tr></thead>
   <tbody>{{range $totals.RuleResults}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Outcome}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
-  {{else}}<p>Правила не применялись.</p>{{end}}
+  </div>
+  {{else}}<p class="muted">Правила не применялись.</p>{{end}}
 </section>
 <section class="card">
   <h3>Причины ошибок (топ-20, общие итоги)</h3>
   {{if $totals.Errors}}
+  <div class="table-wrap">
   <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Ошибка</th><th>Количество</th></tr></thead>
   <tbody>{{range $totals.Errors}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Error}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
-  {{else}}<p>Ошибок нет.</p>{{end}}
+  </div>
+  {{else}}<p class="muted">Ошибок нет.</p>{{end}}
 </section>
 <section class="card">
   <h3>Детализация по организациям и репозиториям</h3>
   {{range .Report.Organizations}}
   <h4>{{.Organization}}</h4>
   {{if .Actions}}
+  <div class="table-wrap">
   <table><thead><tr><th>Действие</th><th>Количество</th></tr></thead><tbody>{{range .Actions}}<tr><td>{{.Action}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  </div>
   {{end}}
   {{if .RuleResults}}
+  <div class="table-wrap">
   <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Исход</th><th>Количество</th></tr></thead><tbody>{{range .RuleResults}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Outcome}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  </div>
   {{end}}
   {{if .Errors}}
+  <div class="table-wrap">
   <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Ошибка</th><th>Количество</th></tr></thead><tbody>{{range .Errors}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Error}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  </div>
   {{end}}
   {{range .Repositories}}
   <h5>{{.Repository}}</h5>
   {{if .Actions}}
+  <div class="table-wrap">
   <table><thead><tr><th>Действие</th><th>Количество</th></tr></thead><tbody>{{range .Actions}}<tr><td>{{.Action}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  </div>
   {{end}}
   {{if .RuleResults}}
+  <div class="table-wrap">
   <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Исход</th><th>Количество</th></tr></thead><tbody>{{range .RuleResults}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Outcome}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  </div>
   {{end}}
   {{if .Errors}}
+  <div class="table-wrap">
   <table><thead><tr><th>Вид</th><th>Имя</th><th>Тип</th><th>Ошибка</th><th>Количество</th></tr></thead><tbody>{{range .Errors}}<tr><td>{{.Kind}}</td><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.Error}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table>
+  </div>
   {{end}}
   {{end}}
   {{end}}

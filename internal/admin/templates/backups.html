@@ -1,27 +1,34 @@
 {{define "content"}}
-<h2>Бэкапы конфигурации</h2>
+<div class="page-head">
+  <div>
+    <h2>Бэкапы конфигурации</h2>
+    <p class="page-lead">Резервные копии config.yaml создаются перед каждым изменением правил. Откат валидирует бэкап и сохраняет текущую конфигурацию в новый бэкап.</p>
+  </div>
+</div>
 {{if .Backups}}
-<p>Хранятся последние {{len .Backups}} резервных копий. Перед откатом текущая конфигурация также сохраняется в новый бэкап.</p>
+<div class="callout">Хранятся последние {{len .Backups}} резервных копий. Перед откатом текущая конфигурация также сохраняется в новый бэкап.</div>
+<div class="table-wrap">
 <table>
   <thead><tr><th>Файл</th><th>Создан</th><th>Действие</th></tr></thead>
   <tbody>
   {{range .Backups}}
     <tr>
-      <td>{{.Name}}</td>
+      <td><code>{{.Name}}</code></td>
       <td>{{formatTime .CreatedAt}}</td>
       <td>
         <form method="post" action="/backups/restore" class="inline-form">
           <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
           <input type="hidden" name="base_hash" value="{{$.BaseHash}}">
           <input type="hidden" name="name" value="{{.Name}}">
-          <button type="submit">Откатить</button>
+          <button type="submit" class="btn btn-secondary btn-sm">Откатить</button>
         </form>
       </td>
     </tr>
   {{end}}
   </tbody>
 </table>
+</div>
 {{else}}
-<p>Бэкапов пока нет.</p>
+<div class="empty-state">Бэкапов пока нет.</div>
 {{end}}
 {{end}}

@@ -1,5 +1,10 @@
 {{define "content"}}
-<h2>История вебхуков</h2>
+<div class="page-head">
+  <div>
+    <h2>История вебхуков</h2>
+    <p class="page-lead">Каждый входящий вебхук, причина отказа и результаты обработки. Секреты и чувствительные заголовки замаскированы.</p>
+  </div>
+</div>
 <section class="card">
 <form method="get" action="/history" class="filters">
   <label>Организация <input type="text" name="organization" value="{{index .Filters "organization"}}"></label>
@@ -24,11 +29,14 @@
   <label>PR <input type="text" name="pr_number" value="{{index .Filters "pr_number"}}"></label>
   <label>От (RFC3339/дата) <input type="text" name="from" value="{{index .Filters "from"}}"></label>
   <label>До <input type="text" name="to" value="{{index .Filters "to"}}"></label>
-  <button type="submit">Применить</button>
+  <button type="submit" class="btn btn-primary">Применить</button>
 </form>
 </section>
 {{if .Deliveries}}
-<p>Всего записей: {{.Total}} · страница {{.Page}} из {{.TotalPages}}</p>
+<div class="section-head">
+  <p class="muted">Всего записей: {{.Total}} · страница {{.Page}} из {{.TotalPages}}</p>
+</div>
+<div class="table-wrap">
 <table>
   <thead><tr><th>Время</th><th>ID</th><th>Организация</th><th>Репозиторий</th><th>Действие</th><th>PR</th><th>Приём</th><th>Причина отказа</th><th>Обработка</th><th>Причина игнорирования</th></tr></thead>
   <tbody>
@@ -40,19 +48,20 @@
       <td>{{if .Repository}}{{.Repository}}{{else}}—{{end}}</td>
       <td>{{if .Action}}{{.Action}}{{else}}—{{end}}</td>
       <td>{{if .PRNumber}}{{.PRNumber}}{{else}}—{{end}}</td>
-      <td>{{.Outcome}} ({{.HTTPStatus}})</td>
+      <td>{{if eq .Outcome "accepted"}}<span class="badge badge-success">{{.Outcome}}</span>{{else}}<span class="badge badge-error">{{.Outcome}}</span>{{end}} <span class="muted">(HTTP {{.HTTPStatus}})</span></td>
       <td>{{if .RejectReason}}{{.RejectReason}}{{else}}—{{end}}</td>
-      <td>{{if .ProcessingStatus}}{{.ProcessingStatus}}{{else}}—{{end}}</td>
+      <td>{{if .ProcessingStatus}}<span class="badge {{if eq .ProcessingStatus "processed"}}badge-success{{else}}badge-warning{{end}}">{{.ProcessingStatus}}</span>{{else}}—{{end}}</td>
       <td>{{if .IgnoredReason}}{{.IgnoredReason}}{{else}}—{{end}}</td>
     </tr>
   {{end}}
   </tbody>
 </table>
+</div>
 <div class="pagination">
   {{if .HasPrev}}<a href="{{.PrevURL}}">← Предыдущая</a>{{end}}
   {{if .HasNext}}<a href="{{.NextURL}}">Следующая →</a>{{end}}
 </div>
 {{else}}
-<p>Записей истории не найдено.</p>
+<div class="empty-state">Записей истории не найдено.</div>
 {{end}}
 {{end}}
