@@ -51,6 +51,22 @@ const (
 	ResultSuccess = "success"
 	ResultFailure = "failure"
 	ResultError   = "error"
+
+	// AutomergeOutcomeMerged — успешное слияние merge-коммитом.
+	AutomergeOutcomeMerged = "merged"
+	// AutomergeOutcomeUpToDate — в источнике нет новых коммитов.
+	AutomergeOutcomeUpToDate = "up_to_date"
+	// AutomergeOutcomeConflictPRCreated — создана ветка и ПР-заготовка при конфликте.
+	AutomergeOutcomeConflictPRCreated = "conflict_pr_created"
+	// AutomergeOutcomeConflictPRReused — переиспользована открытая ПР-заготовка.
+	AutomergeOutcomeConflictPRReused = "conflict_pr_reused"
+	// AutomergeOutcomeError — ошибка выполнения правила.
+	AutomergeOutcomeError = "error"
+
+	// AutomergeTriggerPush — запуск по push-событию.
+	AutomergeTriggerPush = "push"
+	// AutomergeTriggerManual — ручной запуск из панели.
+	AutomergeTriggerManual = "manual"
 )
 
 // Delivery — запись о входящем вебхуке и результате его обработки.
@@ -98,6 +114,49 @@ type TriggerResult struct {
 	CommentBody string
 	Error       string
 	DurationMS  int64
+}
+
+// AutomergeRun — запись о выполнении правила автомерджа.
+type AutomergeRun struct {
+	ID                   int64
+	StartedAt            time.Time
+	FinishedAt           *time.Time
+	Repository           string
+	RuleName             string
+	SourceBranch         string
+	DestinationBranch    string
+	SourceSHA            string
+	DestinationSHABefore string
+	DestinationSHAAfter  string
+	Outcome              string
+	ConflictBranch       string
+	PRNumber             int64
+	PRURL                string
+	Error                string
+	TriggerSource        string
+	DeliveryID           string
+	DurationMS           int64
+}
+
+// AutomergeRunFilter задаёт фильтры и пагинацию истории выполнений автомерджа.
+type AutomergeRunFilter struct {
+	Repository        string
+	RuleName          string
+	Outcome           string
+	SourceBranch      string
+	DestinationBranch string
+	TriggerSource     string
+	From              *time.Time
+	To                *time.Time
+	Page              int
+	PageSize          int
+}
+
+// AutomergeRunStore — операции записи/чтения истории автомерджа.
+type AutomergeRunStore interface {
+	InsertAutomergeRun(ctx context.Context, run AutomergeRun) error
+	GetAutomergeRun(ctx context.Context, id int64) (*AutomergeRun, error)
+	ListAutomergeRuns(ctx context.Context, filter AutomergeRunFilter) ([]AutomergeRun, int64, error)
 }
 
 // Store — операции записи истории, необходимые асинхронному писателю.

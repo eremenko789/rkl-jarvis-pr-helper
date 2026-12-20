@@ -52,6 +52,8 @@ const (
 	HistoryStageWebhook = "webhook"
 	// HistoryStageProcessing — этап записи результатов обработки.
 	HistoryStageProcessing = "processing"
+	// HistoryStageAutomerge — этап записи истории выполнений автомерджа.
+	HistoryStageAutomerge = "automerge"
 
 	// HistoryWriteRecorded — запись истории успешно сохранена.
 	HistoryWriteRecorded = "recorded"
@@ -74,6 +76,17 @@ const (
 	StageWebhook = "webhook"
 	// StageProcessing — значение метки stage для результатов обработки.
 	StageProcessing = "processing"
+
+	// AutomergeResultMerged — успешное слияние веток.
+	AutomergeResultMerged = "merged"
+	// AutomergeResultUpToDate — переносить нечего.
+	AutomergeResultUpToDate = "up_to_date"
+	// AutomergeResultConflictPRCreated — создана ПР-заготовка при конфликте.
+	AutomergeResultConflictPRCreated = "conflict_pr_created"
+	// AutomergeResultConflictPRReused — переиспользована открытая ПР-заготовка.
+	AutomergeResultConflictPRReused = "conflict_pr_reused"
+	// AutomergeResultError — ошибка выполнения правила.
+	AutomergeResultError = "error"
 )
 
 var (
@@ -91,6 +104,7 @@ var (
 	validHistoryStages = map[string]struct{}{
 		HistoryStageWebhook:    {},
 		HistoryStageProcessing: {},
+		HistoryStageAutomerge:  {},
 	}
 	validHistoryResults = map[string]struct{}{
 		HistoryWriteRecorded: {},
@@ -100,6 +114,13 @@ var (
 	validOutcomes = map[string]struct{}{
 		"success": {},
 		"failure": {},
+	}
+	validAutomergeResults = map[string]struct{}{
+		AutomergeResultMerged:            {},
+		AutomergeResultUpToDate:          {},
+		AutomergeResultConflictPRCreated: {},
+		AutomergeResultConflictPRReused:  {},
+		AutomergeResultError:             {},
 	}
 	standardMethods = map[string]struct{}{
 		http.MethodGet:     {},
@@ -134,6 +155,10 @@ type Metrics struct {
 	configReloads *prometheus.CounterVec
 	giteaSync     *prometheus.CounterVec
 	giteaSyncDur  prometheus.Histogram
+
+	automergeRuns     *prometheus.CounterVec
+	automergeDuration *prometheus.HistogramVec
+	mirrorDiskUsage   prometheus.Gauge
 }
 
 // New создаёт Metrics с собственным реестром, стандартными коллекторами Go/process
@@ -194,6 +219,19 @@ func New(logger *slog.Logger) *Metrics {
 			Help:    "Duration of Gitea catalog synchronization attempts in seconds.",
 			Buckets: prometheus.DefBuckets,
 		}),
+		automergeRuns: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "webhook_service_automerge_runs_total",
+			Help: "Total number of automerge rule executions by result.",
+		}, []string{"result"}),
+		automergeDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "webhook_service_automerge_run_duration_seconds",
+			Help:    "Duration of automerge rule executions in seconds by result.",
+			Buckets: eventProcessingBuckets,
+		}, []string{"result"}),
+		mirrorDiskUsage: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "webhook_service_mirror_disk_usage_bytes",
+			Help: "Total disk usage of bare repository mirrors in bytes.",
+		}),
 	}
 
 	registry.MustRegister(
@@ -210,6 +248,9 @@ func New(logger *slog.Logger) *Metrics {
 		m.configReloads,
 		m.giteaSync,
 		m.giteaSyncDur,
+		m.automergeRuns,
+		m.automergeDuration,
+		m.mirrorDiskUsage,
 	)
 
 	// Инициализируем фиксированные серии, чтобы каждое семейство присутствовало в
@@ -231,6 +272,10 @@ func New(logger *slog.Logger) *Metrics {
 	for result := range validOutcomes {
 		m.configReloads.WithLabelValues(result)
 		m.giteaSync.WithLabelValues(result)
+	}
+	for result := range validAutomergeResults {
+		m.automergeRuns.WithLabelValues(result)
+		m.automergeDuration.WithLabelValues(result)
 	}
 
 	return m
@@ -275,6 +320,30 @@ func (m *Metrics) ObserveGiteaSync(result string, duration time.Duration) {
 	}
 	m.giteaSync.WithLabelValues(result).Inc()
 	m.giteaSyncDur.Observe(duration.Seconds())
+}
+
+// ObserveAutomergeRun учитывает выполнение правила автомерджа и его длительность.
+func (m *Metrics) ObserveAutomergeRun(result string, duration time.Duration) {
+	if m == nil {
+		return
+	}
+	if _, ok := validAutomergeResults[result]; !ok {
+		m.logger.Warn("unknown automerge result ignored", "result", result)
+		return
+	}
+	m.automergeRuns.WithLabelValues(result).Inc()
+	m.automergeDuration.WithLabelValues(result).Observe(duration.Seconds())
+}
+
+// SetMirrorDiskUsage устанавливает суммарный размер bare-зеркал в байтах.
+func (m *Metrics) SetMirrorDiskUsage(bytes int64) {
+	if m == nil {
+		return
+	}
+	if bytes < 0 {
+		bytes = 0
+	}
+	m.mirrorDiskUsage.Set(float64(bytes))
 }
 
 // Handler возвращает обработчик экспозиции метрик в формате OpenMetrics 1.0.0.

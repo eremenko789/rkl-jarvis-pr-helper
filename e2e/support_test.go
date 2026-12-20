@@ -4,7 +4,10 @@ package e2e
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -22,9 +25,12 @@ import (
 )
 
 const (
-	repoDemo    = "e2e/demo"
-	repoTimeout = "e2e/timeout"
-	repoOpenPRs = "e2e/openprs"
+	repoDemo              = "e2e/demo"
+	repoTimeout           = "e2e/timeout"
+	repoOpenPRs           = "e2e/openprs"
+	repoAutomerge         = "e2e/automerge"
+	repoAutomergeConflict = "e2e/automerge-conflict"
+	repoAutomergePanel    = "e2e/automerge-panel"
 
 	ctxFileBlacklist       = "checks/file-blacklist"
 	ctxConventionalCommits = "checks/conventional-commits"
@@ -239,6 +245,14 @@ func initFixture() (*fixture, error) {
 	if err := gc.ensureWebhook(repoOpenPRs, env.WebhookTargetURL, env.WebhookSecret); err != nil {
 		return nil, err
 	}
+	for _, repo := range []string{repoAutomerge, repoAutomergeConflict, repoAutomergePanel} {
+		if err := gc.ensureRepository(repo); err != nil {
+			return nil, err
+		}
+		if err := gc.ensureWebhook(repo, env.WebhookTargetURL, env.WebhookSecret); err != nil {
+			return nil, err
+		}
+	}
 	if err := jc.checkAccessibility(); err != nil {
 		return nil, err
 	}
@@ -399,7 +413,7 @@ func (g *giteaClient) ensureWebhook(fullName, targetURL, secret string) error {
 	status, data, err = g.request(http.MethodPost, fmt.Sprintf("/repos/%s/%s/hooks", owner, repo), map[string]any{
 		"type":   "gitea",
 		"active": true,
-		"events": []string{"pull_request"},
+		"events": []string{"pull_request", "push"},
 		"config": map[string]any{
 			"url":          targetURL,
 			"content_type": "json",
@@ -463,6 +477,9 @@ type prResponse struct {
 	Number int64    `json:"number"`
 	State  string   `json:"state"`
 	Title  string   `json:"title"`
+	Body   string   `json:"body"`
+	Draft  bool     `json:"draft"`
+	Merged bool     `json:"merged"`
 	Head   prBranch `json:"head"`
 	Base   prBranch `json:"base"`
 }
@@ -577,6 +594,164 @@ func (f *fixture) closePRInCleanup(t *testing.T, repo string, index int64) {
 			t.Logf("cleanup: close pull request %s#%d: %v", repo, index, err)
 		}
 	})
+}
+
+func (g *giteaClient) mergePR(fullName string, index int64) error {
+	owner, repo, err := splitRepo(fullName)
+	if err != nil {
+		return err
+	}
+	status, data, err := g.request(http.MethodPost, fmt.Sprintf("/repos/%s/%s/pulls/%d/merge", owner, repo, index), map[string]any{
+		"do":                        "merge",
+		"force_merge":               true,
+		"delete_branch_after_merge": false,
+	}, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("merge pull request %d: status %d: %s", index, status, string(data))
+	}
+	return nil
+}
+
+func (g *giteaClient) updatePRTitle(fullName string, index int64, title string) error {
+	owner, repo, err := splitRepo(fullName)
+	if err != nil {
+		return err
+	}
+	status, data, err := g.request(http.MethodPatch, fmt.Sprintf("/repos/%s/%s/pulls/%d", owner, repo, index), map[string]any{
+		"title": title,
+	}, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK && status != http.StatusCreated {
+		return fmt.Errorf("update pull request %d title: status %d: %s", index, status, string(data))
+	}
+	return nil
+}
+
+func (g *giteaClient) branchExists(fullName, branch string) (bool, error) {
+	owner, repo, err := splitRepo(fullName)
+	if err != nil {
+		return false, err
+	}
+	status, _, err := g.request(http.MethodGet, fmt.Sprintf("/repos/%s/%s/branches/%s", owner, repo, url.PathEscape(branch)), nil, nil)
+	if err != nil {
+		return false, err
+	}
+	if status == http.StatusNotFound {
+		return false, nil
+	}
+	if status != http.StatusOK {
+		return false, fmt.Errorf("check branch %s: status %d", branch, status)
+	}
+	return true, nil
+}
+
+func (g *giteaClient) branchSHA(fullName, branch string) (string, error) {
+	owner, repo, err := splitRepo(fullName)
+	if err != nil {
+		return "", err
+	}
+	var b struct {
+		Commit struct {
+			ID string `json:"id"`
+		} `json:"commit"`
+	}
+	status, data, err := g.request(http.MethodGet, fmt.Sprintf("/repos/%s/%s/branches/%s", owner, repo, url.PathEscape(branch)), nil, &b)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", fmt.Errorf("get branch %s: status %d: %s", branch, status, string(data))
+	}
+	return b.Commit.ID, nil
+}
+
+type commitInfo struct {
+	SHA    string `json:"sha"`
+	Commit struct {
+		Message string `json:"message"`
+	} `json:"commit"`
+	Parents []struct {
+		SHA string `json:"sha"`
+	} `json:"parents"`
+}
+
+func (g *giteaClient) latestCommit(fullName, branch string) (commitInfo, error) {
+	owner, repo, err := splitRepo(fullName)
+	if err != nil {
+		return commitInfo{}, err
+	}
+	var commits []commitInfo
+	status, data, err := g.request(http.MethodGet, fmt.Sprintf("/repos/%s/%s/commits?sha=%s&limit=1", owner, repo, url.QueryEscape(branch)), nil, &commits)
+	if err != nil {
+		return commitInfo{}, err
+	}
+	if status != http.StatusOK || len(commits) == 0 {
+		return commitInfo{}, fmt.Errorf("get latest commit %s: status %d: %s", branch, status, string(data))
+	}
+	return commits[0], nil
+}
+
+func (g *giteaClient) fileSHA(fullName, branch, filePath string) (string, error) {
+	owner, repo, err := splitRepo(fullName)
+	if err != nil {
+		return "", err
+	}
+	var file struct {
+		SHA string `json:"sha"`
+	}
+	status, data, err := g.request(http.MethodGet, fmt.Sprintf("/repos/%s/%s/contents/%s?ref=%s", owner, repo, escapeContentPath(filePath), url.QueryEscape(branch)), nil, &file)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", fmt.Errorf("get file %s@%s: status %d: %s", filePath, branch, status, string(data))
+	}
+	return file.SHA, nil
+}
+
+func (g *giteaClient) updateFile(fullName, branch, filePath, sha, content, message string) error {
+	owner, repo, err := splitRepo(fullName)
+	if err != nil {
+		return err
+	}
+	status, data, err := g.request(http.MethodPut, fmt.Sprintf("/repos/%s/%s/contents/%s", owner, repo, escapeContentPath(filePath)), map[string]any{
+		"content": base64.StdEncoding.EncodeToString([]byte(content)),
+		"message": message,
+		"branch":  branch,
+		"sha":     sha,
+	}, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK && status != http.StatusCreated {
+		return fmt.Errorf("update file %s@%s: status %d: %s", filePath, branch, status, string(data))
+	}
+	return nil
+}
+
+func (f *fixture) sendSignedPushWebhook(t *testing.T, payload []byte) (int, error) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, f.env.WebhookURL+"/webhook", bytes.NewReader(payload))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Gitea-Event", "push")
+	mac := hmac.New(sha256.New, []byte(f.env.WebhookSecret))
+	mac.Write(payload)
+	req.Header.Set("X-Gitea-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode, nil
 }
 
 type commitStatus struct {

@@ -162,6 +162,22 @@ func (w *Writer) SubmitProcessing(deliveryID, processingStatus, ignoredReason st
 	})
 }
 
+// SubmitAutomergeRun ставит в очередь запись выполнения правила автомерджа.
+// Ошибка записи не прерывает выполнение; запись отбрасывается при заполненной очереди.
+func (w *Writer) SubmitAutomergeRun(run AutomergeRun) bool {
+	store, ok := w.store.(AutomergeRunStore)
+	if !ok {
+		w.logger.Warn("history store does not support automerge runs, record dropped", "repository", run.Repository)
+		w.record(metrics.HistoryStageAutomerge, metrics.HistoryWriteDropped)
+		return false
+	}
+	sanitized := run
+	SanitizeAutomergeRun(&sanitized, w.secrets)
+	return w.submit(metrics.HistoryStageAutomerge, func(ctx context.Context) error {
+		return store.InsertAutomergeRun(ctx, sanitized)
+	})
+}
+
 // Stop перестаёт принимать записи, закрывает очередь и ждёт дренажа в пределах timeout.
 func (w *Writer) Stop(timeout time.Duration) {
 	w.mu.Lock()

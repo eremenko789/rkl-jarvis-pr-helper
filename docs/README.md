@@ -1,6 +1,6 @@
 # Документация проекта Gitea–Jenkins Webhook Bridge
 
-Сервис принимает вебхуки Gitea о pull request, выполняет проверки из `repositories[].checks` и применимые триггеры из `repositories[].triggers`, сохраняет историю и статистику в PostgreSQL и предоставляет веб-панель администрирования.
+Сервис принимает вебхуки Gitea о pull request и push: для pull request выполняет проверки из `repositories[].checks` и применимые триггеры из `repositories[].triggers`, для push применяет правила автомерджа `repositories[].automerge` через bare-зеркала и Gitea API, сохраняет историю и статистику в PostgreSQL и предоставляет веб-панель администрирования.
 
 ## Источники истины
 
@@ -14,8 +14,9 @@
 |----------|------------|
 | [architecture.md](architecture.md) | Компоненты, пакеты и поток обработки события |
 | [configuration.md](configuration.md) | Структура конфигурации и ссылки на её описание |
+| [automerge.md](automerge.md) | Руководство пользователя по автомерджу: настройка, примеры правил, конфликты, панель и диагностика |
 | [admin-ui.md](admin-ui.md) | Дизайн-система админ-панели: токены, компоненты, каркас и локальные ассеты |
-| [setup.md](setup.md) | Быстрый старт, PostgreSQL, панель, локальный запуск, Docker, настройка Gitea и Jenkins |
+| [setup.md](setup.md) | Быстрый старт, PostgreSQL, панель, автомердж и зеркала, локальный запуск, Docker, настройка Gitea и Jenkins |
 | [requirements.md](requirements.md) | Версия Go, окружение и внешние зависимости |
 | [developer-rules.md](developer-rules.md) | Команды Makefile, CI, тесты и релизы |
 | [conventions.md](conventions.md) | Именование, обработка ошибок, логирование и стиль кода |
@@ -38,15 +39,20 @@
 | [conventional-commits-check](../openspec/specs/conventional-commits-check/spec.md) | Проверка `conventional_commits` |
 | [open-prs-check](../openspec/specs/open-prs-check/spec.md) | Проверка `open_prs` |
 
-### Активное изменение `add-admin-panel`
+### Активное изменение `add-automerge`
 
-Требования к панели администрирования, истории, статистике, PostgreSQL и каталогу Gitea находятся в дельта-спецификациях активного изменения:
+Требования к автомерджу, bare-зеркалам, админ-разделу, push-событиям, метрикам и CLI находятся в дельта-спецификациях активного изменения [add-automerge](../openspec/changes/add-automerge/proposal.md):
 
-- [admin-panel](../openspec/changes/add-admin-panel/specs/admin-panel/spec.md)
-- [repository-rule-management](../openspec/changes/add-admin-panel/specs/repository-rule-management/spec.md)
-- [postgres-storage](../openspec/changes/add-admin-panel/specs/postgres-storage/spec.md)
-- [webhook-history](../openspec/changes/add-admin-panel/specs/webhook-history/spec.md)
-- [statistics](../openspec/changes/add-admin-panel/specs/statistics/spec.md)
-- [gitea-repository-catalog](../openspec/changes/add-admin-panel/specs/gitea-repository-catalog/spec.md)
+- [automerge](../openspec/changes/add-automerge/specs/automerge/spec.md)
+- [automerge-admin](../openspec/changes/add-automerge/specs/automerge-admin/spec.md)
+- [configuration](../openspec/changes/add-automerge/specs/configuration/spec.md)
+- [webhook-http-api](../openspec/changes/add-automerge/specs/webhook-http-api/spec.md)
+- [webhook-history](../openspec/changes/add-automerge/specs/webhook-history/spec.md)
+- [event-processing](../openspec/changes/add-automerge/specs/event-processing/spec.md)
+- [admin-panel](../openspec/changes/add-automerge/specs/admin-panel/spec.md)
+- [repository-rule-management](../openspec/changes/add-automerge/specs/repository-rule-management/spec.md)
+- [postgres-storage](../openspec/changes/add-automerge/specs/postgres-storage/spec.md)
+- [service-cli](../openspec/changes/add-automerge/specs/service-cli/spec.md)
+- [service-metrics](../openspec/changes/add-automerge/specs/service-metrics/spec.md)
 
 После архивации изменения спецификации переносятся в `openspec/specs/`.

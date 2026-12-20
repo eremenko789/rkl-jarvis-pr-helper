@@ -16,6 +16,13 @@ jenkins:
 gitea:
   base_url: "https://gitea.example.com/api/v1"
   token: "gitea-personal-access-token"
+  # Каталог bare-зеркал репозиториев с правилами automerge.
+  # Обязателен при наличии правил automerge; монтируется как постоянный том.
+  mirror_dir: "/var/lib/webhook/mirrors"
+  # Путь к исполняемому файлу git (по умолчанию "git").
+  git_binary: "git"
+  # Таймаут выполнения одной git-команды (по умолчанию 2m).
+  git_command_timeout: 2m
   # Интервал фоновой синхронизации каталога организаций и репозиториев.
   # По умолчанию 24h; 0s отключает только фоновую синхронизацию.
   sync_interval: 24h
@@ -44,6 +51,39 @@ repositories:
   - name: "org/repo-one"
     # Флаг enabled необязателен; по умолчанию правило включено.
     enabled: true
+    # Необязательные правила автомерджа между ветками (отдельная подсистема, не триггер).
+    # Применяются к push-событиям в ветку-источник и ручному запуску из панели.
+    automerge:
+      - name: "rc-to-dev"
+        enabled: true
+        # Регулярные выражения Go для ветки-источника и веток-назначений.
+        source_branches:
+          - "^2609/rc$"
+        destination_branches:
+          - "^dev$"
+        # force_merge по умолчанию true; требует прав администратора/merge whitelist.
+        force_merge: true
+        merge_timeout: 5s
+        merge_poll_interval: 2s
+        merge_title_template: "Automerge {{ .SourceBranch }} -> {{ .DestinationBranch }}"
+        merge_body_template: ""
+        conflict_branch_template: "automerge/{{ .SourceBranch }}-to-{{ .DestinationBranch }}"
+        conflict_title_template: "WIP: Automerge conflict {{ .SourceBranch }} -> {{ .DestinationBranch }}"
+        conflict_body_template: |
+          Автомердж не смог объединить `{{ .SourceBranch }}` с `{{ .DestinationBranch }}` из-за конфликта.
+
+          Ветка для разрешения конфликта: `{{ .ConflictBranch }}` (от `{{ .DestinationBranch }}`).
+          ```bash
+          git fetch origin
+          git checkout {{ .ConflictBranch }}
+          git merge origin/{{ .SourceBranch }}
+          # разрешите конфликты
+          git add -A
+          git commit
+          git push origin {{ .ConflictBranch }}
+          ```
+          После пуша снимите статус draft/WIP и вручную слейте ПР в `{{ .DestinationBranch }}`.
+        conflict_label_ids: [12]
     # Необязательный список триггеров этого репозитория.
     # Триггер применяется, если действие pull request входит в events
     # и целевая ветка (pull_request.base.ref) совпадает хотя бы с одним

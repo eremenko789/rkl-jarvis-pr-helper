@@ -1,0 +1,51 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h2>Зеркала автомерджа</h2>
+    <p class="page-lead">Bare-зеркала репозиториев в каталоге gitea.mirror_dir, их размер и ручная очистка.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="/automerge">К автомерджу</a>
+  </div>
+</div>
+{{if .Notice}}<div class="callout">{{.Notice}}</div>{{end}}
+{{if .Mirrors}}
+<section class="card">
+  <div class="metric-grid">
+    <div class="metric-card accent">
+      <span class="metric-label">Суммарный размер</span>
+      <strong class="metric-value">{{.Total}} байт</strong>
+    </div>
+  </div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Репозиторий</th><th>Размер, байт</th><th>Действия</th></tr></thead>
+    <tbody>
+    {{range .Mirrors}}
+      <tr>
+        <td><strong>{{.Repo}}</strong></td>
+        <td>{{.Size}}</td>
+        <td>
+          <div class="actions">
+            <form method="post" action="/automerge/mirrors/prune" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+              <input type="hidden" name="repo" value="{{.Repo}}">
+              <button type="submit" class="btn btn-ghost btn-sm">Prune / gc</button>
+            </form>
+            <form method="post" action="/automerge/mirrors/delete" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+              <input type="hidden" name="repo" value="{{.Repo}}">
+              <button type="submit" class="btn btn-danger-ghost btn-sm">Удалить зеркало</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+</section>
+{{else}}
+<div class="empty-state">Bare-зеркала не найдены.</div>
+{{end}}
+{{end}}

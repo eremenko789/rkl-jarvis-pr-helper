@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/example/gitea-jenkins-webhook/internal/admin"
+	"github.com/example/gitea-jenkins-webhook/internal/automerge"
 	"github.com/example/gitea-jenkins-webhook/internal/catalog"
 	"github.com/example/gitea-jenkins-webhook/internal/config"
 	"github.com/example/gitea-jenkins-webhook/internal/gitea"
 	"github.com/example/gitea-jenkins-webhook/internal/history"
 	"github.com/example/gitea-jenkins-webhook/internal/jenkins"
 	"github.com/example/gitea-jenkins-webhook/internal/metrics"
+	"github.com/example/gitea-jenkins-webhook/internal/mirror"
 	"github.com/example/gitea-jenkins-webhook/internal/processor"
 	"github.com/example/gitea-jenkins-webhook/internal/server"
 	"github.com/example/gitea-jenkins-webhook/internal/storage"
@@ -33,9 +35,18 @@ type runtimeStore interface {
 	Close()
 }
 
+// mirrorService объединяет возможности менеджера зеркал для автомерджа и панели.
+type mirrorService interface {
+	automerge.Mirror
+	admin.MirrorAdmin
+}
+
 type runDeps struct {
 	openStore      func(ctx context.Context, dsn string, logger *slog.Logger) (runtimeStore, error)
 	newAdminServer func(addr string, store *admin.ConfigStore, opts ...admin.ServerOption) (*admin.Server, error)
+	checkGit       func(ctx context.Context) error
+	prepareDir     func(dir string) error
+	newMirror      func(cfg *config.Config, logger *slog.Logger, m *metrics.Metrics) (mirrorService, error)
 }
 
 func defaultRunDeps() runDeps {
@@ -44,7 +55,32 @@ func defaultRunDeps() runDeps {
 			return storage.Open(ctx, dsn, logger)
 		},
 		newAdminServer: admin.NewServer,
+		checkGit:       mirror.CheckGitSupport,
+		prepareDir:     ensureWritableDir,
+		newMirror: func(cfg *config.Config, logger *slog.Logger, m *metrics.Metrics) (mirrorService, error) {
+			return mirror.New(cfg.Gitea.MirrorDir, cfg.Gitea.BaseURL, cfg.Gitea.Token, cfg.Gitea.InsecureSkipVerify, logger,
+				mirror.WithGitBinary(cfg.Gitea.EffectiveGitBinary()),
+				mirror.WithGitCommandTimeout(cfg.Gitea.EffectiveGitCommandTimeout()),
+				mirror.WithDiskUsageCallback(m.SetMirrorDiskUsage)), nil
+		},
 	}
+}
+
+func ensureWritableDir(dir string) error {
+	if dir == "" {
+		return fmt.Errorf("mirror directory is empty")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create mirror directory: %w", err)
+	}
+	f, err := os.CreateTemp(dir, ".webhook-mirror-check-*")
+	if err != nil {
+		return fmt.Errorf("mirror directory is not writable: %w", err)
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return nil
 }
 
 // runCommand запускает вебхук-сервис. Загружает конфигурацию, инициализирует клиенты
@@ -122,22 +158,77 @@ func runApplication(ctx context.Context, configPath string, cfg *config.Config, 
 	syncService := catalog.NewService(store, gClient, cfg.Gitea.EffectiveSyncInterval(), logger, catalog.WithMetrics(m))
 	go syncService.Run(loopCtx)
 
+	var (
+		mirrorMgr mirrorService
+		autoSvc   *automerge.Service
+	)
+	if cfg.HasAutomergeRules() {
+		if err := deps.checkGit(startupCtx); err != nil {
+			return fmt.Errorf("automerge git check: %w", err)
+		}
+		if err := deps.prepareDir(cfg.Gitea.MirrorDir); err != nil {
+			return fmt.Errorf("prepare mirror directory: %w", err)
+		}
+		mirrorMgr, err = deps.newMirror(cfg, logger, m)
+		if err != nil {
+			return fmt.Errorf("initialize mirror manager: %w", err)
+		}
+		autoSvc = automerge.New(cfg, gClient, mirrorMgr, histWriter, logger, automerge.WithMetrics(m))
+		prepareCtx, cancelPrepare := context.WithTimeout(ctx, 5*time.Minute)
+		err = autoSvc.PrepareMirrors(prepareCtx)
+		cancelPrepare()
+		if err != nil {
+			autoSvc.Stop(5 * time.Second)
+			return fmt.Errorf("prepare automerge mirrors: %w", err)
+		}
+	} else if cfg.Gitea.MirrorDir != "" {
+		// Зеркала могут понадобиться после добавления правил из панели без перезапуска.
+		mirrorMgr, err = deps.newMirror(cfg, logger, m)
+		if err != nil {
+			return fmt.Errorf("initialize mirror manager: %w", err)
+		}
+		autoSvc = automerge.New(cfg, gClient, mirrorMgr, histWriter, logger, automerge.WithMetrics(m))
+	}
+
 	logger.Info("initializing processor and server")
-	proc := processor.New(cfg, jClient, gClient, logger, processor.WithMetrics(m), processor.WithHistory(histWriter))
+	procOpts := []processor.Option{processor.WithMetrics(m), processor.WithHistory(histWriter)}
+	if autoSvc != nil {
+		procOpts = append(procOpts, processor.WithAutomerge(autoSvc))
+	}
+	proc := processor.New(cfg, jClient, gClient, logger, procOpts...)
 	m.RegisterQueue(proc.QueueLength, cfg.Server.QueueSize, cfg.Server.WorkerPoolSize)
 	mainSrv := server.New(cfg, proc, logger, server.WithMetrics(m), server.WithHistory(histWriter))
 
 	var adminSrv *admin.Server
 	if cfg.Admin.ListenAddr != "" {
-		configStore := admin.NewConfigStore(configPath, logger, proc.SetConfig, admin.WithConfigStoreMetrics(m))
-		adminSrv, err = deps.newAdminServer(cfg.Admin.ListenAddr, configStore,
+		reload := func(newCfg *config.Config) {
+			proc.SetConfig(newCfg)
+			if autoSvc != nil {
+				autoSvc.SetConfig(newCfg)
+			}
+		}
+		configStore := admin.NewConfigStore(configPath, logger, reload, admin.WithConfigStoreMetrics(m))
+		adminOpts := []admin.ServerOption{
 			admin.WithCredentials(creds),
 			admin.WithLogger(logger),
 			admin.WithCurrentConfig(proc.CurrentConfig),
 			admin.WithHistoryReader(store),
 			admin.WithCatalog(store, syncService.Trigger),
-		)
+		}
+		if reader, ok := store.(admin.AutomergeHistoryReader); ok {
+			adminOpts = append(adminOpts, admin.WithAutomergeHistoryReader(reader))
+		}
+		if autoSvc != nil {
+			adminOpts = append(adminOpts, admin.WithAutomergeRunner(autoSvc))
+		}
+		if mirrorMgr != nil {
+			adminOpts = append(adminOpts, admin.WithMirrorAdmin(mirrorMgr))
+		}
+		adminSrv, err = deps.newAdminServer(cfg.Admin.ListenAddr, configStore, adminOpts...)
 		if err != nil {
+			if autoSvc != nil {
+				autoSvc.Stop(5 * time.Second)
+			}
 			return fmt.Errorf("initialize admin panel: %w", err)
 		}
 	}
@@ -163,6 +254,9 @@ func runApplication(ctx context.Context, configPath string, cfg *config.Config, 
 	firstErr := <-errCh
 	cancelRun()
 	wg.Wait()
+	if autoSvc != nil {
+		autoSvc.Stop(5 * time.Second)
+	}
 	cancelLoop()
 	histWriter.Stop(5 * time.Second)
 	return firstErr

@@ -1,0 +1,33 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h2>Выполнение автомерджа #{{.Run.ID}}</h2>
+    <p class="page-lead">Детали выполнения правила автомерджа.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="/automerge/history">К истории</a>
+  </div>
+</div>
+{{with .Run}}
+<section class="card">
+  <dl class="kv">
+    <dt>Исход</dt><dd><span class="badge {{if eq .Outcome "error"}}badge-error{{else if eq .Outcome "merged"}}badge-success{{else}}badge-info{{end}}">{{.Outcome}}</span></dd>
+    <dt>Репозиторий</dt><dd>{{.Repository}}</dd>
+    <dt>Правило</dt><dd>{{.RuleName}}</dd>
+    <dt>Ветка-источник</dt><dd>{{.SourceBranch}}</dd>
+    <dt>Ветка-назначение</dt><dd>{{.DestinationBranch}}</dd>
+    <dt>SHA источника</dt><dd><code>{{if .SourceSHA}}{{.SourceSHA}}{{else}}—{{end}}</code></dd>
+    <dt>SHA назначения до</dt><dd><code>{{if .DestinationSHABefore}}{{.DestinationSHABefore}}{{else}}—{{end}}</code></dd>
+    <dt>SHA назначения после</dt><dd><code>{{if .DestinationSHAAfter}}{{.DestinationSHAAfter}}{{else}}—{{end}}</code></dd>
+    <dt>Ветка разрешения конфликта</dt><dd>{{if .ConflictBranch}}{{.ConflictBranch}}{{else}}—{{end}}</dd>
+    <dt>Pull request</dt><dd>{{if .PRURL}}<a href="{{.PRURL}}" rel="noopener noreferrer">#{{.PRNumber}}</a>{{else if .PRNumber}}#{{.PRNumber}}{{else}}—{{end}}</dd>
+    <dt>Ошибка</dt><dd>{{if .Error}}{{.Error}}{{else}}—{{end}}</dd>
+    <dt>Источник запуска</dt><dd>{{.TriggerSource}}</dd>
+    <dt>ID доставки</dt><dd>{{if .DeliveryID}}{{.DeliveryID}}{{else}}—{{end}}</dd>
+    <dt>Начало</dt><dd>{{formatTime .StartedAt}}</dd>
+    <dt>Завершение</dt><dd>{{formatTimePtr .FinishedAt}}</dd>
+    <dt>Длительность</dt><dd>{{.DurationMS}} мс</dd>
+  </dl>
+</section>
+{{end}}
+{{end}}

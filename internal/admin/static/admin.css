@@ -684,3 +684,14 @@ code { background: var(--rk-surface-muted); border: 1px solid var(--rk-divider);
 
 .table-wrap { overflow-x: auto; margin: 14px 0; border-radius: var(--rk-radius-md); }
 .table-wrap table { margin: 0; min-width: 680px; }
+
+/* Автомердж: граф и зеркала */
+.graph-wrap { overflow-x: auto; margin: 14px 0; padding: 8px; border: 1px solid var(--rk-divider); border-radius: var(--rk-radius-md); background: var(--rk-surface-muted); }
+.automerge-graph { display: block; max-width: none; }
+.graph-node-box { fill: var(--rk-surface); stroke: var(--rk-border-strong); stroke-width: 1.5; }
+.graph-node-label { fill: var(--rk-ink); font-size: 12.5px; font-weight: 600; }
+.edge-enabled { stroke: var(--rk-red); stroke-width: 2; fill: none; }
+.edge-disabled { stroke: var(--rk-muted); stroke-width: 1.5; fill: none; }
+.arrow-enabled { fill: var(--rk-red); }
+.arrow-disabled { fill: var(--rk-muted); }
+.graph-edge-label { fill: var(--rk-ink-soft); font-size: 11px; font-weight: 500; }

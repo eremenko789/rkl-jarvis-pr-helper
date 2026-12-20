@@ -1,0 +1,71 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h2>История автомерджа</h2>
+    <p class="page-lead">Выполнения правил автомерджа из PostgreSQL: слияния, конфликты, ошибки и ручные запуски.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="/automerge">К автомерджу</a>
+  </div>
+</div>
+<section class="card">
+<form method="get" action="/automerge/history" class="filters">
+  <label>Репозиторий <input type="text" name="repository" value="{{index .Filters "repository"}}"></label>
+  <label>Правило <input type="text" name="rule" value="{{index .Filters "rule"}}"></label>
+  <label>Исход
+    <select name="outcome">
+      <option value="" {{if eq (index .Filters "outcome") ""}}selected{{end}}>все</option>
+      {{$cur := index .Filters "outcome"}}
+      <option value="merged" {{if eq $cur "merged"}}selected{{end}}>merged</option>
+      <option value="up_to_date" {{if eq $cur "up_to_date"}}selected{{end}}>up_to_date</option>
+      <option value="conflict_pr_created" {{if eq $cur "conflict_pr_created"}}selected{{end}}>conflict_pr_created</option>
+      <option value="conflict_pr_reused" {{if eq $cur "conflict_pr_reused"}}selected{{end}}>conflict_pr_reused</option>
+      <option value="error" {{if eq $cur "error"}}selected{{end}}>error</option>
+    </select>
+  </label>
+  <label>Ветка-источник <input type="text" name="source_branch" value="{{index .Filters "source_branch"}}"></label>
+  <label>Ветка-назначение <input type="text" name="destination_branch" value="{{index .Filters "destination_branch"}}"></label>
+  <label>Запуск
+    <select name="trigger_source">
+      <option value="" {{if eq (index .Filters "trigger_source") ""}}selected{{end}}>все</option>
+      <option value="push" {{if eq (index .Filters "trigger_source") "push"}}selected{{end}}>push</option>
+      <option value="manual" {{if eq (index .Filters "trigger_source") "manual"}}selected{{end}}>manual</option>
+    </select>
+  </label>
+  <label>От <input type="text" name="from" value="{{index .Filters "from"}}"></label>
+  <label>До <input type="text" name="to" value="{{index .Filters "to"}}"></label>
+  <button type="submit" class="btn btn-primary">Применить</button>
+</form>
+</section>
+{{if .Runs}}
+<div class="section-head">
+  <p class="muted">Всего записей: {{.Total}} · страница {{.Page}} из {{.TotalPages}}</p>
+</div>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Время</th><th>Репозиторий</th><th>Правило</th><th>Источник → назначение</th><th>Исход</th><th>ПР</th><th>Конфликтная ветка</th><th>Запуск</th><th>Длительность, мс</th></tr></thead>
+  <tbody>
+  {{range .Runs}}
+    <tr>
+      <td><a href="/automerge/history/{{.ID}}">{{formatTime .StartedAt}}</a></td>
+      <td>{{.Repository}}</td>
+      <td>{{.RuleName}}</td>
+      <td>{{.SourceBranch}} → {{.DestinationBranch}}</td>
+      <td><span class="badge {{if eq .Outcome "error"}}badge-error{{else if eq .Outcome "merged"}}badge-success{{else}}badge-info{{end}}">{{.Outcome}}</span></td>
+      <td>{{if .PRURL}}<a href="{{.PRURL}}" rel="noopener noreferrer">#{{.PRNumber}}</a>{{else if .PRNumber}}#{{.PRNumber}}{{else}}—{{end}}</td>
+      <td>{{if .ConflictBranch}}{{.ConflictBranch}}{{else}}—{{end}}</td>
+      <td>{{.TriggerSource}}</td>
+      <td>{{.DurationMS}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<div class="pagination">
+  {{if .HasPrev}}<a href="{{.PrevURL}}">← Предыдущая</a>{{end}}
+  {{if .HasNext}}<a href="{{.NextURL}}">Следующая →</a>{{end}}
+</div>
+{{else}}
+<div class="empty-state">Записей истории автомерджа не найдено.</div>
+{{end}}
+{{end}}

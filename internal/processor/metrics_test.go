@@ -128,7 +128,7 @@ func TestProcessor_MetricsProcessed(t *testing.T) {
 		Repository:  webhook.Repository{FullName: "org/repo"},
 		PullRequest: webhook.PullRequest{Number: 1},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 
@@ -172,7 +172,7 @@ func TestProcessor_MetricsIgnoredWithoutExternalCalls(t *testing.T) {
 		},
 	}
 	for _, evt := range events {
-		if err := proc.Enqueue(evt); err != nil {
+		if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 			t.Fatalf("enqueue: %v", err)
 		}
 	}
@@ -208,7 +208,7 @@ func TestProcessor_QueueMetrics(t *testing.T) {
 		Repository:  webhook.Repository{FullName: "org/repo"},
 		PullRequest: webhook.PullRequest{Number: 1},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("first enqueue: %v", err)
 	}
 	select {
@@ -218,10 +218,10 @@ func TestProcessor_QueueMetrics(t *testing.T) {
 		t.Fatal("worker did not enter WaitForJob in time")
 	}
 	// Первое событие удерживается воркером, два следующих находятся в очереди.
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("second enqueue: %v", err)
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("third enqueue: %v", err)
 	}
 
@@ -254,11 +254,11 @@ func TestProcessor_NewWithoutMetricsOptionDoesNotPanic(t *testing.T) {
 	cfg := metricsTestConfig(1, 10, config.RepositoryRule{Name: "org/repo"})
 	proc := processor.New(cfg, &countingJenkins{}, &countingGitea{}, nil)
 	proc.Start()
-	if err := proc.Enqueue(webhook.PullRequestEvent{
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(webhook.PullRequestEvent{
 		Action:      "opened",
 		Repository:  webhook.Repository{FullName: "missing/repo"},
 		PullRequest: webhook.PullRequest{Number: 1},
-	}); err != nil {
+	})); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	if got := proc.QueueLength(); got < 0 {

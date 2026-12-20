@@ -39,11 +39,40 @@ type PullRequestCommit struct {
 	} `json:"commit"`
 }
 
-// PullRequestSummary — краткие сведения о pull request репозитория.
+// PullRequestSummary — сведения о pull request репозитория.
 type PullRequestSummary struct {
-	Number int64  `json:"number"`
-	Title  string `json:"title"`
-	State  string `json:"state"`
+	Number       int64   `json:"number"`
+	Title        string  `json:"title"`
+	Body         string  `json:"body"`
+	State        string  `json:"state"`
+	Draft        bool    `json:"draft"`
+	Mergeable    bool    `json:"mergeable"`
+	Merged       bool    `json:"merged"`
+	HTMLURL      string  `json:"html_url"`
+	HeadCommitID string  `json:"head_commit_id"`
+	Base         PRRef   `json:"base"`
+	Head         PRRef   `json:"head"`
+	User         PRUser  `json:"user"`
+	Labels       []Label `json:"labels"`
+}
+
+// PRRef — ветка (base/head) pull request.
+type PRRef struct {
+	Ref string `json:"ref"`
+	SHA string `json:"sha"`
+}
+
+// PRUser — автор pull request.
+type PRUser struct {
+	ID       int64  `json:"id"`
+	Login    string `json:"login"`
+	FullName string `json:"full_name"`
+}
+
+// Label — метка Gitea.
+type Label struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 // CommitStatus — статус коммита, публикуемый в Gitea.

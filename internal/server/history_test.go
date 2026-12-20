@@ -139,7 +139,7 @@ func TestHandleWebhook_RecordsRejections(t *testing.T) {
 		wantReason string
 		checkBody  bool
 	}{
-		{name: "unsupported", event: "push", body: "ignored-body", wantStatus: 400, wantReason: history.RejectReasonUnsupportedEvent, checkBody: false},
+		{name: "unsupported", event: "issues", body: "ignored-body", wantStatus: 400, wantReason: history.RejectReasonUnsupportedEvent, checkBody: false},
 		{name: "invalid_body", event: "pull_request", bodyErr: true, wantStatus: 400, wantReason: history.RejectReasonInvalidBody},
 		{name: "invalid_signature", secret: "s", event: "pull_request", body: "{}", signature: "bad", wantStatus: 401, wantReason: history.RejectReasonInvalidSignature, checkBody: true},
 		{name: "invalid_payload", event: "pull_request", body: "not-json", wantStatus: 400, wantReason: history.RejectReasonInvalidPayload, checkBody: true},
@@ -200,7 +200,7 @@ func TestHandleWebhook_UnsupportedEventDoesNotReadBody(t *testing.T) {
 	tr := &trackingReader{}
 	req := httptest.NewRequest(http.MethodPost, "/webhook", nil)
 	req.Body = io.NopCloser(tr)
-	req.Header.Set("X-Gitea-Event", "push")
+	req.Header.Set("X-Gitea-Event", "issues")
 	rec := httptest.NewRecorder()
 	srv.handleWebhook(rec, req)
 	if tr.read {

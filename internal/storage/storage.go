@@ -230,6 +230,25 @@ func (s *Store) CleanupExpired(ctx context.Context, olderThan time.Time, batchSi
 		deleted := tag.RowsAffected()
 		total += deleted
 		if deleted < int64(batchSize) {
+			break
+		}
+	}
+	for {
+		tag, err := s.pool.Exec(ctx, `
+			WITH doomed AS (
+				SELECT id FROM automerge_runs
+				WHERE started_at < $1
+				LIMIT $2
+			)
+			DELETE FROM automerge_runs r
+			USING doomed
+			WHERE r.id = doomed.id`, olderThan, batchSize)
+		if err != nil {
+			return total, fmt.Errorf("cleanup expired automerge runs: %w", err)
+		}
+		deleted := tag.RowsAffected()
+		total += deleted
+		if deleted < int64(batchSize) {
 			return total, nil
 		}
 	}

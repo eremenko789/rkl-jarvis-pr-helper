@@ -15,6 +15,7 @@ jenkins:
 gitea:
   base_url: "http://gitea:3000/api/v1"
   token: "${GITEA_TOKEN}"
+  mirror_dir: "/var/lib/webhook/mirrors"
   sync_interval: 24h
   insecure_skip_verify: false
 
@@ -121,3 +122,31 @@ repositories:
           poll_interval: 500ms
           timeout: 3s
           failure_comment_template: "⚠️ Jenkins job not detected for PR {{ .Number }} within timeout ({{ .Timeout }})."
+
+  - name: "e2e/automerge"
+    automerge:
+      - name: "rc-to-targets"
+        enabled: true
+        source_branches: ["^rc$"]
+        destination_branches: ["^(dev|staging)$"]
+        merge_timeout: 30s
+        merge_poll_interval: 250ms
+
+  - name: "e2e/automerge-conflict"
+    automerge:
+      - name: "feature-conflict-to-dev"
+        enabled: true
+        source_branches: ["^feature/conflict.*$"]
+        destination_branches: ["^dev$"]
+        merge_timeout: 30s
+        merge_poll_interval: 250ms
+        conflict_branch_template: "automerge/{{ .SourceBranch }}-to-{{ .DestinationBranch }}"
+
+  - name: "e2e/automerge-panel"
+    automerge:
+      - name: "panel-rc-to-dev"
+        enabled: false
+        source_branches: ["^rc$"]
+        destination_branches: ["^dev$"]
+        merge_timeout: 30s
+        merge_poll_interval: 250ms

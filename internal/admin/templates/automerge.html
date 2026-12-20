@@ -1,0 +1,100 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h2>Автомердж</h2>
+    <p class="page-lead">Правила переноса изменений между ветками, граф направлений и локальные ref-ы bare-зеркала.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="/automerge/history?repository={{urlquery .Repo}}">История мерджей</a>
+    <a class="btn btn-secondary" href="/automerge/mirrors">Зеркала</a>
+    {{if .Repo}}<a class="btn btn-primary" href="/automerge/rules/new?repo={{urlquery .Repo}}">Добавить правило</a>{{end}}
+  </div>
+</div>
+<section class="card">
+  <form method="get" action="/automerge" class="filters">
+    <label>Репозиторий
+      <select name="repo">
+        {{range .Repositories}}
+        <option value="{{.}}" {{if eq . $.Repo}}selected{{end}}>{{.}}</option>
+        {{end}}
+      </select>
+    </label>
+    <button type="submit" class="btn btn-primary">Показать</button>
+  </form>
+  {{if .Repo}}
+  <p class="muted">Репозиторий: <strong>{{.Repo}}</strong>
+    {{if .MirrorPresent}}<span class="badge badge-success">зеркало готово</span>{{else}}<span class="badge badge-warning">зеркало не создано</span>{{end}}
+  </p>
+  {{end}}
+</section>
+{{if .Rules}}
+<section class="card">
+  <h3>Граф веток и правил</h3>
+  <div class="graph-wrap">
+  <svg class="automerge-graph" viewBox="0 0 {{.Graph.Width}} {{.Graph.Height}}" width="{{.Graph.Width}}" height="{{.Graph.Height}}" role="img" aria-label="Граф направлений автомерджа" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="arrow-enabled" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" class="arrow-enabled"></path></marker>
+      <marker id="arrow-disabled" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" class="arrow-disabled"></path></marker>
+    </defs>
+    {{range .Graph.Edges}}
+    <line x1="{{.X1}}" y1="{{.Y1}}" x2="{{.X2}}" y2="{{.Y2}}" class="{{.Class}}" data-enabled="{{.Enabled}}" {{if .Enabled}}marker-end="url(#arrow-enabled)"{{else}}marker-end="url(#arrow-disabled)" stroke-dasharray="6 4"{{end}}></line>
+    <text x="{{.TextX}}" y="{{.TextY}}" class="graph-edge-label">{{.Label}}{{if not .Enabled}} (отключено){{end}}</text>
+    {{end}}
+    {{range .Graph.Nodes}}
+    <g class="graph-node" data-node="{{.ID}}">
+      <rect x="{{.X}}" y="{{.Y}}" width="210" height="40" rx="10" class="graph-node-box"></rect>
+      <text x="{{.X}}" y="{{.Y}}" dx="12" dy="25" class="graph-node-label">{{.Label}}</text>
+    </g>
+    {{end}}
+  </svg>
+  </div>
+  <p class="muted">Сплошные рёбра — включённые правила, пунктирные — отключённые. Узлы построены по конфигурации и локальному зеркалу без запросов к Gitea.</p>
+</section>
+<section class="card">
+  <h3>Правила автомерджа</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Имя</th><th>Источники</th><th>Назначения</th><th>Force merge</th><th>Таймаут</th><th>Статус</th><th>Действия</th></tr></thead>
+    <tbody>
+    {{range .Rules}}
+      <tr>
+        <td><strong>{{.Name}}</strong></td>
+        <td>{{join .SourceBranches ", "}}</td>
+        <td>{{join .DestinationBranches ", "}}</td>
+        <td>{{if .IsForceMerge}}да{{else}}нет{{end}}</td>
+        <td>{{.EffectiveMergeTimeout}}</td>
+        <td><span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включено{{else}}отключено{{end}}</span></td>
+        <td>
+          <div class="actions">
+            <a class="btn btn-ghost btn-sm" href="/automerge/rules/edit?repo={{urlquery $.Repo}}&name={{urlquery .Name}}">Изменить</a>
+            <form method="post" action="/automerge/rules/toggle" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+              <input type="hidden" name="base_hash" value="{{$.BaseHash}}">
+              <input type="hidden" name="repo" value="{{$.Repo}}">
+              <input type="hidden" name="name" value="{{.Name}}">
+              <button type="submit" class="btn btn-ghost btn-sm">{{if .IsEnabled}}Отключить{{else}}Включить{{end}}</button>
+            </form>
+            <form method="post" action="/automerge/run" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+              <input type="hidden" name="repo" value="{{$.Repo}}">
+              <input type="hidden" name="rule" value="{{.Name}}">
+              <button type="submit" class="btn btn-ghost btn-sm">Запустить</button>
+            </form>
+            <a class="btn btn-danger-ghost btn-sm" href="/automerge/rules/confirm-delete?kind=automerge&repo={{urlquery $.Repo}}&name={{urlquery .Name}}">Удалить</a>
+          </div>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  <form method="post" action="/automerge/run" class="inline-form">
+    <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+    <input type="hidden" name="repo" value="{{.Repo}}">
+    <button type="submit" class="btn btn-secondary">Ручной запуск всех правил</button>
+  </form>
+</section>
+{{else}}
+<div class="empty-state">У репозитория {{.Repo}} нет правил автомерджа. <a href="/automerge/rules/new?repo={{urlquery .Repo}}">Добавить правило</a>.</div>
+{{end}}
+{{end}}
