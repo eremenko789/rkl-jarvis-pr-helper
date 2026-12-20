@@ -1,6 +1,6 @@
 # Gitea ↔ Jenkins Webhook Bridge
 
-Микросервис на Go, принимающий вебхуки Gitea о pull request. Для каждого события он выполняет проверки из `repositories[].checks` и публикует статусы коммита, затем выполняет применимые триггеры из `repositories[].triggers` в порядке объявления. Триггер `jenkins_job_link` ожидает появления задачи Jenkins и оставляет комментарий в PR. История вебхуков, статистика и каталог Gitea хранятся в PostgreSQL 19; на отдельном слушателе доступна веб-панель администрирования.
+Микросервис на Go, принимающий вебхуки Gitea о pull request и push. Для pull request он выполняет проверки из `repositories[].checks` и публикует статусы коммита, затем выполняет применимые триггеры из `repositories[].triggers` в порядке объявления. Триггер `jenkins_job_link` ожидает появления задачи Jenkins и оставляет комментарий в PR. Для push применяются правила `repositories[].automerge`: сервис ведёт bare-зеркала в `gitea.mirror_dir`, локально определяет конфликт через `git merge-tree` и сливает ветки merge-коммитами через PR Gitea API либо создаёт draft/WIP ПР-заготовку. История вебхуков, статистика, каталог Gitea и история выполнений автомерджа хранятся в PostgreSQL 19; на отдельном слушателе доступна веб-панель администрирования.
 
 ## Возможности
 
@@ -8,7 +8,8 @@
 - Проверки PR с публикацией статусов коммита: `file_blacklist`, `conventional_commits`, `open_prs`.
 - Триггеры репозитория по событиям и целевым веткам; `jenkins_job_link` ищет задачу Jenkins по шаблону и публикует комментарий.
 - Флаг `enabled` у репозиториев, проверок и триггеров; горячая перезагрузка правил.
-- Веб-панель администрирования: конфигурация (секреты замаскированы), управление правилами, каталог Gitea, история вебхуков, статистика по организациям/репозиториям и бэкапы конфигурации с откатом.
+- Автомердж между ветками: правила `repositories[].automerge`, bare-зеркала и локальная проверка конфликтов, слияние merge-коммитом через Gitea API, draft/WIP ПР-заготовка при конфликте, ручной запуск и история выполнений.
+- Веб-панель администрирования: конфигурация (секреты замаскированы), управление правилами и автомерджем (граф веток, история мерджей, зеркала, ручной запуск), каталог Gitea, история вебхуков, статистика по организациям/репозиториям и бэкапы конфигурации с откатом.
 - История в PostgreSQL с маскированием секретов, retention и статистикой; обязательные миграции при старте.
 - Строгий разбор YAML-конфигурации и диагностическая команда `check`.
 - Локальный E2E-стенд Gitea + Jenkins + PostgreSQL (`make e2e`) с отчётом Markdown/PDF.
@@ -50,10 +51,11 @@ go run ./cmd/webhook-service check -config config.yaml
 ## Документация
 
 - [docs/README.md](docs/README.md) — оглавление документации и ссылки на спецификации.
-- [openspec/specs](openspec/specs) и активное изменение [add-admin-panel](openspec/changes/add-admin-panel/proposal.md) — требования и сценарии поведения.
+- [docs/automerge.md](docs/automerge.md) — руководство пользователя по автомерджу с примерами.
+- [openspec/specs](openspec/specs) и активное изменение [add-automerge](openspec/changes/add-automerge/proposal.md) — требования и сценарии поведения.
 - [config.example.yaml](config.example.yaml) — пример конфигурации со всеми ключами.
 
-Кратко о конфигурации: секции `server`, `admin`, `jenkins`, `gitea`, `metrics`, `storage` и `repositories[]`; у репозитория задаются `enabled` и необязательные списки `checks` и `triggers`, настройки типа лежат во вложенном объекте с ключом, равным `type`. Подробности — в [docs/configuration.md](docs/configuration.md).
+Кратко о конфигурации: секции `server`, `admin`, `jenkins`, `gitea` (включая `mirror_dir`), `metrics`, `storage` и `repositories[]`; у репозитория задаются `enabled` и необязательные списки `checks`, `triggers` и `automerge`, настройки типа лежат во вложенном объекте с ключом, равным `type`. Подробности — в [docs/configuration.md](docs/configuration.md).
 
 ## Команды Makefile
 
@@ -78,7 +80,7 @@ make e2e
 
 ## Настройка Gitea и Jenkins
 
-- **Gitea:** webhook на событие Pull Request с URL `http(s)://<host>:<port>/webhook` и секретом `server.webhook_secret`; персональный access token с доступом к PR, комментариям и статусам коммитов — в `gitea.token`.
+- **Gitea:** webhook на события Pull Request и Push с URL `http(s)://<host>:<port>/webhook` и секретом `server.webhook_secret`; персональный access token с доступом к PR, веткам, комментариям, статусам коммитов и (для `force_merge`) правами merge whitelist/администратора — в `gitea.token`. Для автомерджа также задайте `gitea.mirror_dir`; при необходимости — `gitea.git_binary` и `gitea.git_command_timeout`.
 - **Jenkins:** адрес и учётные данные в `jenkins`, имя задачи должно соответствовать `job_pattern` триггера.
 - Подробнее — в [docs/setup.md](docs/setup.md).
 

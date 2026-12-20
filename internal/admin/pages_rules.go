@@ -2,6 +2,7 @@ package admin
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -40,6 +41,15 @@ func findRepositoryIndex(rules []config.RepositoryRule, name string) int {
 func findCheckIndex(checks []config.CheckRule, name string) int {
 	for i := range checks {
 		if checks[i].Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func findAutomergeIndex(rules []config.AutomergeRule, name string) int {
+	for i := range rules {
+		if rules[i].Name == name {
 			return i
 		}
 	}
@@ -154,6 +164,13 @@ func (s *Server) handleToggleRepository(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		repo.Triggers[idx].Enabled = enabledBoolPtr(!repo.Triggers[idx].IsEnabled())
+	case "automerge":
+		idx := findAutomergeIndex(repo.Automerge, targetName)
+		if idx == -1 {
+			s.renderError(w, r, http.StatusNotFound, "правило автомерджа не найдено")
+			return
+		}
+		repo.Automerge[idx].Enabled = enabledBoolPtr(!repo.Automerge[idx].IsEnabled())
 	default:
 		s.renderError(w, r, http.StatusBadRequest, "неизвестный тип правила")
 		return
@@ -183,6 +200,13 @@ func (s *Server) handleConfirmDeletePage(w http.ResponseWriter, r *http.Request)
 	data["Repo"] = repoName
 	data["Name"] = targetName
 	data["BaseHash"] = hash
+	data["Action"] = "/repositories/delete"
+	data["CancelURL"] = "/repositories"
+	if kind == "automerge" {
+		data["Active"] = "automerge"
+		data["Action"] = "/automerge/rules/delete"
+		data["CancelURL"] = "/automerge?repo=" + url.QueryEscape(repoName)
+	}
 	s.render(w, "confirm_delete", http.StatusOK, data)
 }
 
@@ -198,6 +222,8 @@ func targetExists(rules []config.RepositoryRule, kind, repoName, targetName stri
 		return findCheckIndex(rules[repoIdx].Checks, targetName) != -1
 	case "trigger":
 		return findTriggerIndex(rules[repoIdx].Triggers, targetName) != -1
+	case "automerge":
+		return findAutomergeIndex(rules[repoIdx].Automerge, targetName) != -1
 	default:
 		return false
 	}
@@ -239,6 +265,13 @@ func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		rules[repoIdx].Triggers = append(rules[repoIdx].Triggers[:idx], rules[repoIdx].Triggers[idx+1:]...)
+	case "automerge":
+		idx := findAutomergeIndex(rules[repoIdx].Automerge, targetName)
+		if idx == -1 {
+			s.renderError(w, r, http.StatusNotFound, "правило автомерджа не найдено")
+			return
+		}
+		rules[repoIdx].Automerge = append(rules[repoIdx].Automerge[:idx], rules[repoIdx].Automerge[idx+1:]...)
 	default:
 		s.renderError(w, r, http.StatusBadRequest, "неизвестный тип правила")
 		return

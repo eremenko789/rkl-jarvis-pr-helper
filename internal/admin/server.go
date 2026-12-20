@@ -17,6 +17,7 @@ import (
 	"github.com/example/gitea-jenkins-webhook/internal/catalog"
 	"github.com/example/gitea-jenkins-webhook/internal/config"
 	"github.com/example/gitea-jenkins-webhook/internal/history"
+	"github.com/example/gitea-jenkins-webhook/internal/mirror"
 )
 
 //go:embed templates/*.html
@@ -35,6 +36,25 @@ type HistoryReader interface {
 // CatalogReader — чтение кэша каталога Gitea для страниц панели.
 type CatalogReader interface {
 	GetCatalog(ctx context.Context) (*catalog.CatalogData, error)
+}
+
+// AutomergeHistoryReader — чтение истории выполнений автомерджа.
+type AutomergeHistoryReader interface {
+	ListAutomergeRuns(ctx context.Context, filter history.AutomergeRunFilter) ([]history.AutomergeRun, int64, error)
+	GetAutomergeRun(ctx context.Context, id int64) (*history.AutomergeRun, error)
+}
+
+// AutomergeRunner — постановка ручного запуска автомерджа.
+type AutomergeRunner interface {
+	SubmitManual(repo, ruleName string) error
+}
+
+// MirrorAdmin — операции с bare-зеркалами для страниц панели.
+type MirrorAdmin interface {
+	ListMirrors() ([]mirror.MirrorInfo, error)
+	ListBranches(ctx context.Context, repoFullName string) ([]mirror.BranchInfo, error)
+	Prune(ctx context.Context, repoFullName string) error
+	Delete(ctx context.Context, repoFullName string) error
 }
 
 // ServerOption изменяет настройки сервера панели.
@@ -72,6 +92,21 @@ func WithCatalog(reader CatalogReader, trigger func()) ServerOption {
 	}
 }
 
+// WithAutomergeHistoryReader задаёт источник истории выполнений автомерджа.
+func WithAutomergeHistoryReader(reader AutomergeHistoryReader) ServerOption {
+	return func(s *Server) { s.automergeHistory = reader }
+}
+
+// WithAutomergeRunner задаёт постановщик ручных запусков автомерджа.
+func WithAutomergeRunner(runner AutomergeRunner) ServerOption {
+	return func(s *Server) { s.automergeRunner = runner }
+}
+
+// WithMirrorAdmin задаёт менеджер зеркал для страниц панели.
+func WithMirrorAdmin(m MirrorAdmin) ServerOption {
+	return func(s *Server) { s.mirrors = m }
+}
+
 // WithClock задаёт источник текущего времени для страниц панели.
 func WithClock(now func() time.Time) ServerOption {
 	return func(s *Server) {
@@ -83,15 +118,18 @@ func WithClock(now func() time.Time) ServerOption {
 
 // Server — HTTP-слушатель веб-панели администрирования.
 type Server struct {
-	listenAddr    string
-	creds         Credentials
-	store         *ConfigStore
-	currentConfig func() *config.Config
-	history       HistoryReader
-	catalog       CatalogReader
-	triggerSync   func()
-	logger        *slog.Logger
-	now           func() time.Time
+	listenAddr       string
+	creds            Credentials
+	store            *ConfigStore
+	currentConfig    func() *config.Config
+	history          HistoryReader
+	catalog          CatalogReader
+	triggerSync      func()
+	automergeHistory AutomergeHistoryReader
+	automergeRunner  AutomergeRunner
+	mirrors          MirrorAdmin
+	logger           *slog.Logger
+	now              func() time.Time
 
 	sessions  *sessionStore
 	limiter   *loginRateLimiter
@@ -214,6 +252,8 @@ func parseTemplates() (map[string]*template.Template, error) {
 		"login.html", "config.html", "repositories.html", "repo_new.html",
 		"check_form.html", "trigger_form.html", "confirm_delete.html", "catalog.html",
 		"history.html", "history_detail.html", "statistics.html", "backups.html", "error.html",
+		"automerge.html", "automerge_rule_form.html", "automerge_history.html",
+		"automerge_history_detail.html", "automerge_mirrors.html",
 	}
 	result := make(map[string]*template.Template, len(pages))
 	for _, page := range pages {
@@ -287,6 +327,20 @@ func (s *Server) buildHandler() http.Handler {
 	mux.Handle("GET /statistics", s.protect(http.HandlerFunc(s.handleStatisticsPage)))
 	mux.Handle("GET /backups", s.protect(http.HandlerFunc(s.handleBackupsPage)))
 	mux.Handle("POST /backups/restore", s.protect(http.HandlerFunc(s.handleRestoreBackup)))
+	mux.Handle("GET /automerge", s.protect(http.HandlerFunc(s.handleAutomergePage)))
+	mux.Handle("GET /automerge/rules/new", s.protect(http.HandlerFunc(s.handleNewAutomergeRulePage)))
+	mux.Handle("POST /automerge/rules/new", s.protect(http.HandlerFunc(s.handleSaveAutomergeRule)))
+	mux.Handle("GET /automerge/rules/edit", s.protect(http.HandlerFunc(s.handleEditAutomergeRulePage)))
+	mux.Handle("POST /automerge/rules/edit", s.protect(http.HandlerFunc(s.handleSaveAutomergeRule)))
+	mux.Handle("POST /automerge/rules/toggle", s.protect(http.HandlerFunc(s.handleAutomergeRuleToggle)))
+	mux.Handle("GET /automerge/rules/confirm-delete", s.protect(http.HandlerFunc(s.handleConfirmDeletePage)))
+	mux.Handle("POST /automerge/rules/delete", s.protect(http.HandlerFunc(s.handleAutomergeRuleDelete)))
+	mux.Handle("GET /automerge/history", s.protect(http.HandlerFunc(s.handleAutomergeHistoryPage)))
+	mux.Handle("GET /automerge/history/{id}", s.protect(http.HandlerFunc(s.handleAutomergeHistoryDetailPage)))
+	mux.Handle("GET /automerge/mirrors", s.protect(http.HandlerFunc(s.handleAutomergeMirrorsPage)))
+	mux.Handle("POST /automerge/mirrors/prune", s.protect(http.HandlerFunc(s.handleAutomergeMirrorPrune)))
+	mux.Handle("POST /automerge/mirrors/delete", s.protect(http.HandlerFunc(s.handleAutomergeMirrorDelete)))
+	mux.Handle("POST /automerge/run", s.protect(http.HandlerFunc(s.handleAutomergeRun)))
 	return s.securityHeaders(mux)
 }
 

@@ -12,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"text/template"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -41,6 +42,33 @@ const (
 	DefaultHistoryRetention = 720 * time.Hour
 	// DefaultSyncInterval — интервал фоновой синхронизации каталога Gitea по умолчанию.
 	DefaultSyncInterval = 24 * time.Hour
+	// DefaultGitCommandTimeout — таймаут выполнения git-команд автомерджа по умолчанию.
+	DefaultGitCommandTimeout = 2 * time.Minute
+
+	// DefaultAutomergeMergeTimeout — таймаут ожидания готовности PR к слиянию по умолчанию.
+	DefaultAutomergeMergeTimeout = 5 * time.Second
+	// DefaultAutomergeMergePollInterval — интервал повторной попытки слияния по умолчанию.
+	DefaultAutomergeMergePollInterval = 2 * time.Second
+	// DefaultAutomergeMergeTitleTemplate — шаблон заголовка PR автомерджа по умолчанию.
+	DefaultAutomergeMergeTitleTemplate = "Automerge {{ .SourceBranch }} -> {{ .DestinationBranch }}"
+	// DefaultAutomergeConflictBranchTemplate — шаблон имени ветки разрешения конфликта по умолчанию.
+	DefaultAutomergeConflictBranchTemplate = "automerge/{{ .SourceBranch }}-to-{{ .DestinationBranch }}"
+	// DefaultAutomergeConflictTitleTemplate — шаблон заголовка ПР-заготовки по умолчанию.
+	DefaultAutomergeConflictTitleTemplate = "WIP: Automerge conflict {{ .SourceBranch }} -> {{ .DestinationBranch }}"
+	// DefaultAutomergeConflictBodyTemplate — шаблон тела ПР-заготовки по умолчанию.
+	DefaultAutomergeConflictBodyTemplate = `Автомердж не смог объединить ` + "`" + `{{ .SourceBranch }}` + "`" + ` с ` + "`" + `{{ .DestinationBranch }}` + "`" + ` из-за конфликта.
+
+Ветка для разрешения конфликта: ` + "`" + `{{ .ConflictBranch }}` + "`" + ` (от ` + "`" + `{{ .DestinationBranch }}` + "`" + `).
+` + "```" + `bash
+git fetch origin
+git checkout {{ .ConflictBranch }}
+git merge origin/{{ .SourceBranch }}
+# разрешите конфликты
+git add -A
+git commit
+git push origin {{ .ConflictBranch }}
+` + "```" + `
+После пуша снимите статус draft/WIP и вручную слейте ПР в ` + "`" + `{{ .DestinationBranch }}` + "`" + `.`
 
 	maxCommitStatusContextLen = 255
 )
@@ -88,6 +116,9 @@ type JenkinsConfig struct {
 type GiteaConfig struct {
 	BaseURL            string         `yaml:"base_url"`
 	Token              string         `yaml:"token"`
+	MirrorDir          string         `yaml:"mirror_dir,omitempty"`
+	GitBinary          string         `yaml:"git_binary,omitempty"`
+	GitCommandTimeout  *time.Duration `yaml:"git_command_timeout,omitempty"`
 	SyncInterval       *time.Duration `yaml:"sync_interval,omitempty"`
 	InsecureSkipVerify bool           `yaml:"insecure_skip_verify"` // Игнорировать некорректные SSL-сертификаты
 }
@@ -98,6 +129,22 @@ func (c GiteaConfig) EffectiveSyncInterval() time.Duration {
 		return DefaultSyncInterval
 	}
 	return *c.SyncInterval
+}
+
+// EffectiveGitBinary возвращает путь к исполняемому файлу git (по умолчанию "git").
+func (c GiteaConfig) EffectiveGitBinary() string {
+	if strings.TrimSpace(c.GitBinary) == "" {
+		return "git"
+	}
+	return strings.TrimSpace(c.GitBinary)
+}
+
+// EffectiveGitCommandTimeout возвращает таймаут выполнения одной git-команды.
+func (c GiteaConfig) EffectiveGitCommandTimeout() time.Duration {
+	if c.GitCommandTimeout == nil {
+		return DefaultGitCommandTimeout
+	}
+	return *c.GitCommandTimeout
 }
 
 // AdminConfig содержит настройки веб-панели администрирования.
@@ -127,15 +174,153 @@ type MetricsConfig struct {
 // RepositoryRule определяет правила обработки событий для конкретного репозитория.
 // Настройки Jenkins задаются только в триггере типа jenkins_job_link.
 type RepositoryRule struct {
-	Name     string        `yaml:"name"`
-	Enabled  *bool         `yaml:"enabled,omitempty"`
-	Checks   []CheckRule   `yaml:"checks,omitempty"`
-	Triggers []TriggerRule `yaml:"triggers,omitempty"`
+	Name      string          `yaml:"name"`
+	Enabled   *bool           `yaml:"enabled,omitempty"`
+	Checks    []CheckRule     `yaml:"checks,omitempty"`
+	Triggers  []TriggerRule   `yaml:"triggers,omitempty"`
+	Automerge []AutomergeRule `yaml:"automerge,omitempty"`
 }
 
 // IsEnabled сообщает, включено ли правило репозитория (по умолчанию включено).
 func (r RepositoryRule) IsEnabled() bool {
 	return r.Enabled == nil || *r.Enabled
+}
+
+// AutomergeRule — правило автоматического переноса изменений между ветками.
+type AutomergeRule struct {
+	Name                   string         `yaml:"name"`
+	Enabled                *bool          `yaml:"enabled,omitempty"`
+	SourceBranches         []string       `yaml:"source_branches"`
+	DestinationBranches    []string       `yaml:"destination_branches"`
+	ForceMerge             *bool          `yaml:"force_merge,omitempty"`
+	MergeTimeout           *time.Duration `yaml:"merge_timeout,omitempty"`
+	MergePollInterval      *time.Duration `yaml:"merge_poll_interval,omitempty"`
+	MergeTitleTemplate     string         `yaml:"merge_title_template,omitempty"`
+	MergeBodyTemplate      string         `yaml:"merge_body_template,omitempty"`
+	ConflictBranchTemplate string         `yaml:"conflict_branch_template,omitempty"`
+	ConflictTitleTemplate  string         `yaml:"conflict_title_template,omitempty"`
+	ConflictBodyTemplate   string         `yaml:"conflict_body_template,omitempty"`
+	ConflictLabelIDs       []int64        `yaml:"conflict_label_ids,omitempty"`
+
+	sourceBranches      []*regexp.Regexp   `yaml:"-"`
+	destinationBranches []*regexp.Regexp   `yaml:"-"`
+	mergeTitleTmpl      *template.Template `yaml:"-"`
+	mergeBodyTmpl       *template.Template `yaml:"-"`
+	conflictBranchTmpl  *template.Template `yaml:"-"`
+	conflictTitleTmpl   *template.Template `yaml:"-"`
+	conflictBodyTmpl    *template.Template `yaml:"-"`
+}
+
+// AutomergeTemplateData — данные, доступные шаблонам правила автомерджа.
+type AutomergeTemplateData struct {
+	SourceBranch      string
+	DestinationBranch string
+	ConflictBranch    string
+	RuleName          string
+	Repo              string
+}
+
+// IsEnabled сообщает, включено ли правило автомерджа (по умолчанию включено).
+func (r AutomergeRule) IsEnabled() bool {
+	return r.Enabled == nil || *r.Enabled
+}
+
+// IsForceMerge сообщает, разрешён ли обход обязательных проверок при слиянии (по умолчанию да).
+func (r AutomergeRule) IsForceMerge() bool {
+	return r.ForceMerge == nil || *r.ForceMerge
+}
+
+// EffectiveMergeTimeout возвращает таймаут ожидания слияния.
+func (r AutomergeRule) EffectiveMergeTimeout() time.Duration {
+	if r.MergeTimeout == nil {
+		return DefaultAutomergeMergeTimeout
+	}
+	return *r.MergeTimeout
+}
+
+// EffectiveMergePollInterval возвращает интервал повторной попытки слияния.
+func (r AutomergeRule) EffectiveMergePollInterval() time.Duration {
+	if r.MergePollInterval == nil {
+		return DefaultAutomergeMergePollInterval
+	}
+	return *r.MergePollInterval
+}
+
+// MatchesSourceBranch сообщает, подходит ли ветка под source_branches.
+func (r AutomergeRule) MatchesSourceBranch(branch string) bool {
+	if len(r.sourceBranches) > 0 {
+		for _, re := range r.sourceBranches {
+			if re.MatchString(branch) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, pattern := range r.SourceBranches {
+		if re, err := regexp.Compile(pattern); err == nil && re.MatchString(branch) {
+			return true
+		}
+	}
+	return false
+}
+
+// MatchesDestinationBranch сообщает, подходит ли ветка под destination_branches.
+func (r AutomergeRule) MatchesDestinationBranch(branch string) bool {
+	if len(r.destinationBranches) > 0 {
+		for _, re := range r.destinationBranches {
+			if re.MatchString(branch) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, pattern := range r.DestinationBranches {
+		if re, err := regexp.Compile(pattern); err == nil && re.MatchString(branch) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r AutomergeRule) renderTemplate(compiled *template.Template, source, name string, data AutomergeTemplateData) (string, error) {
+	t := compiled
+	if t == nil {
+		parsed, err := template.New(name).Option("missingkey=zero").Parse(source)
+		if err != nil {
+			return "", err
+		}
+		t = parsed
+	}
+	var buf strings.Builder
+	if err := t.Execute(&buf, data); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+// RenderMergeTitle рендерит заголовок PR обычного слияния.
+func (r AutomergeRule) RenderMergeTitle(data AutomergeTemplateData) (string, error) {
+	return r.renderTemplate(r.mergeTitleTmpl, r.MergeTitleTemplate, "merge_title", data)
+}
+
+// RenderMergeBody рендерит тело PR обычного слияния.
+func (r AutomergeRule) RenderMergeBody(data AutomergeTemplateData) (string, error) {
+	return r.renderTemplate(r.mergeBodyTmpl, r.MergeBodyTemplate, "merge_body", data)
+}
+
+// RenderConflictBranch рендерит имя ветки разрешения конфликта.
+func (r AutomergeRule) RenderConflictBranch(data AutomergeTemplateData) (string, error) {
+	return r.renderTemplate(r.conflictBranchTmpl, r.ConflictBranchTemplate, "conflict_branch", data)
+}
+
+// RenderConflictTitle рендерит заголовок ПР-заготовки.
+func (r AutomergeRule) RenderConflictTitle(data AutomergeTemplateData) (string, error) {
+	return r.renderTemplate(r.conflictTitleTmpl, r.ConflictTitleTemplate, "conflict_title", data)
+}
+
+// RenderConflictBody рендерит тело ПР-заготовки.
+func (r AutomergeRule) RenderConflictBody(data AutomergeTemplateData) (string, error) {
+	return r.renderTemplate(r.conflictBodyTmpl, r.ConflictBodyTemplate, "conflict_body", data)
 }
 
 // TriggerRule — правило триггера репозитория.
@@ -352,6 +537,12 @@ func (c *Config) Validate() error {
 	} else if *c.Gitea.SyncInterval < 0 {
 		return fmt.Errorf("gitea.sync_interval must not be negative")
 	}
+	if c.Gitea.GitCommandTimeout == nil {
+		d := DefaultGitCommandTimeout
+		c.Gitea.GitCommandTimeout = &d
+	} else if *c.Gitea.GitCommandTimeout <= 0 {
+		return fmt.Errorf("gitea.git_command_timeout must be positive")
+	}
 
 	if c.Metrics.AuthToken != "" && strings.TrimSpace(c.Metrics.AuthToken) != c.Metrics.AuthToken {
 		return fmt.Errorf("metrics.auth_token must not contain leading or trailing whitespace")
@@ -382,6 +573,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateTriggers(); err != nil {
+		return err
+	}
+	if err := c.validateAutomerge(); err != nil {
 		return err
 	}
 
@@ -498,6 +692,154 @@ func validateJenkinsJobLink(repoName string, tr *TriggerRule, jenkinsCfg Jenkins
 	}
 	if spec.FailureCommentTemplate == "" {
 		spec.FailureCommentTemplate = "⚠️ Jenkins job not detected for PR {{ .Number }} within timeout ({{ .Timeout }})."
+	}
+	return nil
+}
+
+// validateAutomerge проверяет правила автомерджа каждого репозитория и требование gitea.mirror_dir.
+func (c *Config) validateAutomerge() error {
+	hasRules := false
+	for repoIdx := range c.Repositories {
+		repo := &c.Repositories[repoIdx]
+		if len(repo.Automerge) > 0 {
+			hasRules = true
+		}
+		if err := validateRepositoryAutomerge(repo.Name, repo.Automerge); err != nil {
+			return err
+		}
+	}
+	if hasRules && strings.TrimSpace(c.Gitea.MirrorDir) == "" {
+		return fmt.Errorf("gitea.mirror_dir must be provided when automerge rules are configured")
+	}
+	return nil
+}
+
+// HasAutomergeRules сообщает, есть ли в конфигурации хотя бы одно правило автомерджа.
+func (c *Config) HasAutomergeRules() bool {
+	if c == nil {
+		return false
+	}
+	for i := range c.Repositories {
+		if len(c.Repositories[i].Automerge) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// RepositoriesWithEnabledAutomerge возвращает имена репозиториев с хотя бы одним включённым правилом автомерджа.
+func (c *Config) RepositoriesWithEnabledAutomerge() []string {
+	if c == nil {
+		return nil
+	}
+	var names []string
+	for i := range c.Repositories {
+		if !c.Repositories[i].IsEnabled() {
+			continue
+		}
+		for j := range c.Repositories[i].Automerge {
+			if c.Repositories[i].Automerge[j].IsEnabled() {
+				names = append(names, c.Repositories[i].Name)
+				break
+			}
+		}
+	}
+	return names
+}
+
+func validateRepositoryAutomerge(repoName string, rules []AutomergeRule) error {
+	seenName := make(map[string]struct{}, len(rules))
+	for idx := range rules {
+		rule := &rules[idx]
+		if strings.TrimSpace(rule.Name) == "" {
+			return fmt.Errorf("repository %s: automerge rule at index %d missing name", repoName, idx)
+		}
+		if _, ok := seenName[rule.Name]; ok {
+			return fmt.Errorf("repository %s: duplicate automerge rule name %q", repoName, rule.Name)
+		}
+		seenName[rule.Name] = struct{}{}
+
+		compile := func(field string, patterns []string) ([]*regexp.Regexp, error) {
+			if len(patterns) == 0 {
+				return nil, fmt.Errorf("repository %s: automerge rule %q must define %s", repoName, rule.Name, field)
+			}
+			seen := make(map[string]struct{}, len(patterns))
+			compiled := make([]*regexp.Regexp, 0, len(patterns))
+			for i, pattern := range patterns {
+				if strings.TrimSpace(pattern) == "" {
+					return nil, fmt.Errorf("repository %s: automerge rule %q: %s[%d] must not be empty", repoName, rule.Name, field, i)
+				}
+				if _, ok := seen[pattern]; ok {
+					return nil, fmt.Errorf("repository %s: automerge rule %q: duplicate %s value %q", repoName, rule.Name, field, pattern)
+				}
+				seen[pattern] = struct{}{}
+				re, err := regexp.Compile(pattern)
+				if err != nil {
+					return nil, fmt.Errorf("repository %s: automerge rule %q: %s[%d] %q: %w", repoName, rule.Name, field, i, pattern, err)
+				}
+				compiled = append(compiled, re)
+			}
+			return compiled, nil
+		}
+		var err error
+		if rule.sourceBranches, err = compile("source_branches", rule.SourceBranches); err != nil {
+			return err
+		}
+		if rule.destinationBranches, err = compile("destination_branches", rule.DestinationBranches); err != nil {
+			return err
+		}
+
+		if rule.MergeTimeout != nil && *rule.MergeTimeout <= 0 {
+			return fmt.Errorf("repository %s: automerge rule %q: merge_timeout must be positive", repoName, rule.Name)
+		}
+		if rule.MergePollInterval != nil && *rule.MergePollInterval <= 0 {
+			return fmt.Errorf("repository %s: automerge rule %q: merge_poll_interval must be positive", repoName, rule.Name)
+		}
+		seenLabels := make(map[int64]struct{}, len(rule.ConflictLabelIDs))
+		for i, id := range rule.ConflictLabelIDs {
+			if id < 0 {
+				return fmt.Errorf("repository %s: automerge rule %q: conflict_label_ids[%d] must not be negative", repoName, rule.Name, i)
+			}
+			if _, ok := seenLabels[id]; ok {
+				return fmt.Errorf("repository %s: automerge rule %q: duplicate conflict_label_ids value %d", repoName, rule.Name, id)
+			}
+			seenLabels[id] = struct{}{}
+		}
+
+		if rule.MergeTitleTemplate == "" {
+			rule.MergeTitleTemplate = DefaultAutomergeMergeTitleTemplate
+		}
+		if rule.ConflictBranchTemplate == "" {
+			rule.ConflictBranchTemplate = DefaultAutomergeConflictBranchTemplate
+		}
+		if rule.ConflictTitleTemplate == "" {
+			rule.ConflictTitleTemplate = DefaultAutomergeConflictTitleTemplate
+		}
+		if rule.ConflictBodyTemplate == "" {
+			rule.ConflictBodyTemplate = DefaultAutomergeConflictBodyTemplate
+		}
+		parse := func(field, source string) (*template.Template, error) {
+			tmpl, err := template.New(field).Option("missingkey=zero").Parse(source)
+			if err != nil {
+				return nil, fmt.Errorf("repository %s: automerge rule %q: %s: %w", repoName, rule.Name, field, err)
+			}
+			return tmpl, nil
+		}
+		if rule.mergeTitleTmpl, err = parse("merge_title_template", rule.MergeTitleTemplate); err != nil {
+			return err
+		}
+		if rule.mergeBodyTmpl, err = parse("merge_body_template", rule.MergeBodyTemplate); err != nil {
+			return err
+		}
+		if rule.conflictBranchTmpl, err = parse("conflict_branch_template", rule.ConflictBranchTemplate); err != nil {
+			return err
+		}
+		if rule.conflictTitleTmpl, err = parse("conflict_title_template", rule.ConflictTitleTemplate); err != nil {
+			return err
+		}
+		if rule.conflictBodyTmpl, err = parse("conflict_body_template", rule.ConflictBodyTemplate); err != nil {
+			return err
+		}
 	}
 	return nil
 }

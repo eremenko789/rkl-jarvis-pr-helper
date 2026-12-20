@@ -105,6 +105,43 @@
   {{else}}
   <div class="empty-state">Триггеров нет.</div>
   {{end}}
+
+  <div class="section-head">
+    <h4>Автомердж <a class="small-link" href="/automerge/rules/new?repo={{urlquery $repoName}}">+ добавить правило</a></h4>
+  </div>
+  {{if .Automerge}}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Имя</th><th>Источники</th><th>Назначения</th><th>Статус</th><th>Действия</th></tr></thead>
+    <tbody>
+    {{range .Automerge}}
+      <tr>
+        <td><strong>{{.Name}}</strong></td>
+        <td>{{join .SourceBranches ", "}}</td>
+        <td>{{join .DestinationBranches ", "}}</td>
+        <td><span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включено{{else}}отключено{{end}}</span></td>
+        <td>
+          <div class="actions">
+            <a class="btn btn-ghost btn-sm" href="/automerge/rules/edit?repo={{urlquery $repoName}}&name={{urlquery .Name}}">Изменить</a>
+            <form method="post" action="/repositories/toggle" class="inline-form">
+              <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+              <input type="hidden" name="base_hash" value="{{$.BaseHash}}">
+              <input type="hidden" name="kind" value="automerge">
+              <input type="hidden" name="repo" value="{{$repoName}}">
+              <input type="hidden" name="name" value="{{.Name}}">
+              <button type="submit" class="btn btn-ghost btn-sm">{{if .IsEnabled}}Отключить{{else}}Включить{{end}}</button>
+            </form>
+            <a class="btn btn-danger-ghost btn-sm" href="/repositories/confirm-delete?kind=automerge&repo={{urlquery $repoName}}&name={{urlquery .Name}}">Удалить</a>
+          </div>
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}
+  <div class="empty-state">Правил автомерджа нет.</div>
+  {{end}}
 </section>
 {{end}}
 {{else}}

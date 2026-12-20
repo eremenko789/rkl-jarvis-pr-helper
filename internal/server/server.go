@@ -178,7 +178,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		s.history.SubmitDelivery(rejected)
 	}
 	s.log.Debug("webhook event type", "event", event)
-	if event != "pull_request" {
+	if event != "pull_request" && event != "push" {
 		s.log.Info("unsupported gitea event", "event", event)
 		s.metrics.RecordWebhookRejected(metrics.ReasonUnsupportedEvent)
 		submitRejected(http.StatusBadRequest, history.RejectReasonUnsupportedEvent)
@@ -214,30 +214,65 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		s.log.Debug("webhook secret not configured, skipping signature verification")
 	}
 
-	var prEvent webhook.PullRequestEvent
-	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&prEvent); err != nil {
-		s.log.Error("decode webhook payload", "err", err)
-		s.metrics.RecordWebhookRejected(metrics.ReasonInvalidPayload)
-		submitRejected(http.StatusBadRequest, history.RejectReasonInvalidPayload)
-		http.Error(w, "invalid payload", http.StatusBadRequest)
-		return
+	var (
+		queueEvent  webhook.Event
+		repoFull    string
+		prNumber    int64
+		action      string
+		senderLogin string
+	)
+	switch event {
+	case "pull_request":
+		var prEvent webhook.PullRequestEvent
+		if err := json.NewDecoder(bytes.NewReader(body)).Decode(&prEvent); err != nil {
+			s.log.Error("decode webhook payload", "err", err)
+			s.metrics.RecordWebhookRejected(metrics.ReasonInvalidPayload)
+			submitRejected(http.StatusBadRequest, history.RejectReasonInvalidPayload)
+			http.Error(w, "invalid payload", http.StatusBadRequest)
+			return
+		}
+		prEvent.Timestamp = time.Now()
+		prEvent.DeliveryID = delivery.ID
+		delivery.Repository = prEvent.Repository.FullName
+		delivery.Organization = organizationFromFullName(prEvent.Repository.FullName)
+		delivery.Action = prEvent.Action
+		delivery.PRNumber = effectivePullRequestNumber(prEvent)
+		delivery.Sender = prEvent.Sender.Login
+		repoFull = prEvent.Repository.FullName
+		prNumber = prEvent.PullRequest.Number
+		action = prEvent.Action
+		senderLogin = prEvent.Sender.Login
+		queueEvent = webhook.NewPullRequestEvent(prEvent)
+		s.log.Debug("webhook event details", "event", prEvent, "timestamp", prEvent.Timestamp)
+	case "push":
+		var pushEvent webhook.PushEvent
+		if err := json.NewDecoder(bytes.NewReader(body)).Decode(&pushEvent); err != nil {
+			s.log.Error("decode webhook push payload", "err", err)
+			s.metrics.RecordWebhookRejected(metrics.ReasonInvalidPayload)
+			submitRejected(http.StatusBadRequest, history.RejectReasonInvalidPayload)
+			http.Error(w, "invalid payload", http.StatusBadRequest)
+			return
+		}
+		pushEvent.Timestamp = time.Now()
+		pushEvent.DeliveryID = delivery.ID
+		delivery.Repository = pushEvent.Repository.FullName
+		delivery.Organization = organizationFromFullName(pushEvent.Repository.FullName)
+		delivery.Action = "push"
+		delivery.PRNumber = 0
+		delivery.Sender = pushEvent.Sender.Login
+		repoFull = pushEvent.Repository.FullName
+		prNumber = 0
+		action = "push"
+		senderLogin = pushEvent.Sender.Login
+		queueEvent = webhook.NewPushEvent(pushEvent)
+		s.log.Debug("webhook push event details", "event", pushEvent, "timestamp", pushEvent.Timestamp)
 	}
-	prEvent.Timestamp = time.Now()
-	prEvent.DeliveryID = delivery.ID
-	delivery.Repository = prEvent.Repository.FullName
-	delivery.Organization = organizationFromFullName(prEvent.Repository.FullName)
-	delivery.Action = prEvent.Action
-	delivery.PRNumber = effectivePullRequestNumber(prEvent)
-	delivery.Sender = prEvent.Sender.Login
 
 	s.log.Info("webhook payload decoded",
-		"action", prEvent.Action,
-		"repo", prEvent.Repository.FullName,
-		"pr_number", prEvent.PullRequest.Number,
-		"sender", prEvent.Sender.Login)
-	s.log.Debug("webhook event details",
-		"event", prEvent,
-		"timestamp", prEvent.Timestamp)
+		"action", action,
+		"repo", repoFull,
+		"pr_number", prNumber,
+		"sender", senderLogin)
 
 	delivery.HTTPStatus = http.StatusAccepted
 	delivery.Outcome = history.OutcomeAccepted
@@ -246,7 +281,7 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		submitted = s.history.SubmitDelivery(delivery)
 	}
 
-	if err := s.processor.Enqueue(prEvent); err != nil {
+	if err := s.processor.Enqueue(queueEvent); err != nil {
 		s.log.Error("enqueue event", "err", err)
 		if submitted && s.history != nil {
 			s.history.SubmitOutcomeUpdate(delivery.ID, http.StatusServiceUnavailable, history.OutcomeRejected, history.RejectReasonQueueUnavailable)
@@ -257,8 +292,8 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.log.Info("webhook event enqueued successfully",
-		"repo", prEvent.Repository.FullName,
-		"pr_number", prEvent.PullRequest.Number)
+		"repo", repoFull,
+		"pr_number", prNumber)
 	s.metrics.RecordWebhookAccepted()
 	w.WriteHeader(http.StatusAccepted)
 	s.log.Debug("webhook response sent", "status", http.StatusAccepted)

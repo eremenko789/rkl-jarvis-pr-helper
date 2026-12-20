@@ -24,6 +24,11 @@ import (
 	"github.com/example/gitea-jenkins-webhook/pkg/webhook"
 )
 
+// AutomergeHandler передаёт push-события в подсистему автомерджа.
+type AutomergeHandler interface {
+	HandlePush(ctx context.Context, evt webhook.PushEvent)
+}
+
 // HistoryRecorder сохраняет результаты обработки события в истории.
 type HistoryRecorder interface {
 	SubmitProcessing(deliveryID, processingStatus, ignoredReason string, duration time.Duration, completedAt time.Time, checks []history.CheckResult, triggers []history.TriggerResult) bool
@@ -60,6 +65,13 @@ func WithHistory(h HistoryRecorder) Option {
 	}
 }
 
+// WithAutomerge передаёт процессору обработчик push-событий автомерджа.
+func WithAutomerge(h AutomergeHandler) Option {
+	return func(p *Processor) {
+		p.automerge = h
+	}
+}
+
 // Processor обрабатывает события pull request из Gitea, ожидает появления соответствующих
 // задач в Jenkins и публикует комментарии с результатами в Gitea.
 type Processor struct {
@@ -68,11 +80,14 @@ type Processor struct {
 	jc          JenkinsClient
 	gc          GiteaClient
 	history     HistoryRecorder
+	automerge   AutomergeHandler
 	metrics     *metrics.Metrics
-	queue       chan webhook.PullRequestEvent
+	queue       chan webhook.Event
 	wg          sync.WaitGroup
 	started     bool
 	mu          sync.Mutex
+	pushCtx     context.Context
+	cancelPush  context.CancelFunc
 }
 
 // New создает новый процессор событий с указанной конфигурацией и клиентами.
@@ -85,7 +100,7 @@ func New(cfg *config.Config, jc JenkinsClient, gc GiteaClient, logger *slog.Logg
 		log:   logger,
 		jc:    jc,
 		gc:    gc,
-		queue: make(chan webhook.PullRequestEvent, cfg.Server.QueueSize),
+		queue: make(chan webhook.Event, cfg.Server.QueueSize),
 	}
 	p.cfgSnapshot.Store(cfg)
 	for _, opt := range opts {
@@ -128,6 +143,7 @@ func (p *Processor) Start() {
 	p.log.Info("starting processor",
 		"worker_pool_size", cfg.Server.WorkerPoolSize,
 		"queue_size", cfg.Server.QueueSize)
+	p.pushCtx, p.cancelPush = context.WithCancel(context.Background())
 	for i := 0; i < cfg.Server.WorkerPoolSize; i++ {
 		p.wg.Add(1)
 		go p.worker(i)
@@ -144,15 +160,20 @@ func (p *Processor) Stop() {
 		return
 	}
 	p.log.Info("stopping processor, closing queue")
+	if p.cancelPush != nil {
+		p.cancelPush()
+		p.cancelPush = nil
+	}
 	close(p.queue)
 	p.mu.Unlock()
 	p.wg.Wait()
 	p.log.Info("processor stopped, all workers finished")
 }
 
-// Enqueue добавляет событие в очередь обработки.
+// Enqueue добавляет событие очереди в обработку.
 // Возвращает ошибку, если процессор не запущен или очередь переполнена.
-func (p *Processor) Enqueue(evt webhook.PullRequestEvent) error {
+func (p *Processor) Enqueue(evt webhook.Event) error {
+	repo, prNumber := eventRepoAndPR(evt)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.started {
@@ -162,17 +183,31 @@ func (p *Processor) Enqueue(evt webhook.PullRequestEvent) error {
 	select {
 	case p.queue <- evt:
 		p.log.Debug("event enqueued",
-			"repo", evt.Repository.FullName,
-			"pr_number", evt.PullRequest.Number,
+			"repo", repo,
+			"pr_number", prNumber,
 			"queue_length", len(p.queue))
 		return nil
 	default:
 		p.log.Warn("processor queue is full",
-			"repo", evt.Repository.FullName,
-			"pr_number", evt.PullRequest.Number,
+			"repo", repo,
+			"pr_number", prNumber,
 			"queue_size", p.cfgSnapshot.Load().Server.QueueSize)
 		return fmt.Errorf("processor queue is full")
 	}
+}
+
+func eventRepoAndPR(evt webhook.Event) (string, int64) {
+	switch evt.Type {
+	case webhook.EventTypePush:
+		if evt.Push != nil {
+			return evt.Push.Repository.FullName, 0
+		}
+	case webhook.EventTypePullRequest:
+		if evt.PullRequest != nil {
+			return evt.PullRequest.Repository.FullName, evt.PullRequest.PullRequest.Number
+		}
+	}
+	return "", 0
 }
 
 // worker обрабатывает события из очереди. Запускается в отдельной горутине.
@@ -184,60 +219,158 @@ func (p *Processor) worker(id int) {
 		p.wg.Done()
 	}()
 	for evt := range p.queue {
+		repo, prNumber := eventRepoAndPR(evt)
 		p.log.Debug("worker processing event",
 			"worker_id", id,
-			"repo", evt.Repository.FullName,
-			"pr_number", evt.PullRequest.Number)
+			"repo", repo,
+			"pr_number", prNumber)
 		start := time.Now()
-		result := p.processEvent(context.Background(), evt)
+		ctx := context.Background()
+		if evt.Type == webhook.EventTypePush {
+			ctx = p.pushCtx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+		}
+		result := p.processEvent(ctx, evt)
 		p.metrics.ObserveEventProcessing(result, time.Since(start))
 	}
 }
 
-// processEvent обрабатывает одно событие pull request:
-// - проверяет наличие правила репозитория
-// - выполняет проверки этого репозитория и публикует статус коммита
-// - выполняет применимые триггеры репозитория в порядке объявления
-func (p *Processor) processEvent(ctx context.Context, evt webhook.PullRequestEvent) string {
+// processEvent обрабатывает одно событие очереди: pull request проходит проверки и триггеры,
+// push передаётся подсистеме автомерджа без проверок и триггеров.
+func (p *Processor) processEvent(ctx context.Context, queued webhook.Event) string {
 	start := time.Now()
+	switch queued.Type {
+	case webhook.EventTypePullRequest:
+		if queued.PullRequest == nil {
+			p.log.Warn("pull_request event without payload")
+			return metrics.ResultIgnored
+		}
+		return p.processPullRequestEvent(ctx, *queued.PullRequest, start)
+	case webhook.EventTypePush:
+		if queued.Push == nil {
+			p.log.Warn("push event without payload")
+			return metrics.ResultIgnored
+		}
+		return p.processPushEvent(ctx, *queued.Push, start)
+	default:
+		p.log.Warn("unknown queued event type", "type", queued.Type)
+		return metrics.ResultIgnored
+	}
+}
+
+func (p *Processor) processPullRequestEvent(ctx context.Context, evt webhook.PullRequestEvent, start time.Time) string {
+	prNumber := p.effectivePullRequestNumber(evt)
 	p.log.Debug("processing event",
 		"action", evt.Action,
 		"repo", evt.Repository.FullName,
-		"pr_number", evt.PullRequest.Number,
+		"pr_number", prNumber,
 		"sender", evt.Sender.Login)
 
-	if evt.Repository.FullName == "" {
-		p.log.Warn("event missing repository", "event", evt)
-		p.recordProcessing(evt, history.ProcessingIgnored, history.IgnoredReasonEmptyRepository, start, nil, nil)
-		return metrics.ResultIgnored
-	}
-
-	cfg := p.cfgSnapshot.Load()
-	rule, ok := cfg.GetRepositoryRule(evt.Repository.FullName)
+	rule, ignoredReason, ok := p.selectRepository(evt.Repository.FullName, evt.DeliveryID, start)
 	if !ok {
-		p.log.Info("repository not configured, skipping", "repo", evt.Repository.FullName)
-		p.recordProcessing(evt, history.ProcessingIgnored, history.IgnoredReasonUnconfiguredRepository, start, nil, nil)
 		return metrics.ResultIgnored
 	}
-	if !rule.IsEnabled() {
-		p.log.Info("repository rule disabled, skipping", "repo", evt.Repository.FullName)
-		p.recordProcessing(evt, history.ProcessingIgnored, history.IgnoredReasonDisabledRepository, start, nil, nil)
-		return metrics.ResultIgnored
-	}
-
-	prNumber := p.effectivePullRequestNumber(evt)
+	_ = ignoredReason
 
 	checkResults := p.runChecks(ctx, evt, rule, prNumber)
 	triggerResults := p.runTriggers(ctx, evt, rule, prNumber)
-	p.recordProcessing(evt, history.ProcessingProcessed, "", start, checkResults, triggerResults)
+	p.recordProcessing(evt.DeliveryID, history.ProcessingProcessed, "", start, checkResults, triggerResults)
 	return metrics.ResultProcessed
 }
 
-func (p *Processor) recordProcessing(evt webhook.PullRequestEvent, status, ignoredReason string, start time.Time, checkResults []history.CheckResult, triggerResults []history.TriggerResult) {
-	if p.history == nil || evt.DeliveryID == "" {
+func (p *Processor) processPushEvent(ctx context.Context, evt webhook.PushEvent, start time.Time) string {
+	rule, _, selected := p.selectRepository(evt.Repository.FullName, evt.DeliveryID, start)
+	if !selected {
+		return metrics.ResultIgnored
+	}
+	branch, ok := BranchFromRef(evt.Ref)
+	if !ok || isZeroSHA(evt.After) {
+		p.log.Debug("push event ignored: not a branch update",
+			"repo", evt.Repository.FullName,
+			"ref", evt.Ref,
+			"after", evt.After)
+		p.recordProcessing(evt.DeliveryID, history.ProcessingProcessed, "", start, nil, nil)
+		return metrics.ResultProcessed
+	}
+	applicable := false
+	for i := range rule.Automerge {
+		r := rule.Automerge[i]
+		if r.IsEnabled() && r.MatchesSourceBranch(branch) {
+			applicable = true
+			break
+		}
+	}
+	if !applicable {
+		p.log.Debug("push event has no applicable automerge rules",
+			"repo", evt.Repository.FullName,
+			"branch", branch)
+		p.recordProcessing(evt.DeliveryID, history.ProcessingProcessed, "", start, nil, nil)
+		return metrics.ResultProcessed
+	}
+	if p.automerge != nil {
+		p.automerge.HandlePush(ctx, evt)
+	} else {
+		p.log.Warn("automerge handler is not configured, push ignored",
+			"repo", evt.Repository.FullName,
+			"branch", branch)
+	}
+	p.recordProcessing(evt.DeliveryID, history.ProcessingProcessed, "", start, nil, nil)
+	return metrics.ResultProcessed
+}
+
+// BranchFromRef извлекает имя ветки из ref с префиксом refs/heads/.
+func BranchFromRef(ref string) (string, bool) {
+	const prefix = "refs/heads/"
+	if !strings.HasPrefix(ref, prefix) {
+		return "", false
+	}
+	branch := strings.TrimPrefix(ref, prefix)
+	if branch == "" {
+		return "", false
+	}
+	return branch, true
+}
+
+func isZeroSHA(sha string) bool {
+	if sha == "" {
+		return false
+	}
+	for _, c := range sha {
+		if c != '0' {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Processor) selectRepository(repoFullName, deliveryID string, start time.Time) (config.RepositoryRule, string, bool) {
+	if repoFullName == "" {
+		p.log.Warn("event missing repository")
+		p.recordProcessing(deliveryID, history.ProcessingIgnored, history.IgnoredReasonEmptyRepository, start, nil, nil)
+		return config.RepositoryRule{}, history.IgnoredReasonEmptyRepository, false
+	}
+	cfg := p.cfgSnapshot.Load()
+	rule, ok := cfg.GetRepositoryRule(repoFullName)
+	if !ok {
+		p.log.Info("repository not configured, skipping", "repo", repoFullName)
+		p.recordProcessing(deliveryID, history.ProcessingIgnored, history.IgnoredReasonUnconfiguredRepository, start, nil, nil)
+		return config.RepositoryRule{}, history.IgnoredReasonUnconfiguredRepository, false
+	}
+	if !rule.IsEnabled() {
+		p.log.Info("repository rule disabled, skipping", "repo", repoFullName)
+		p.recordProcessing(deliveryID, history.ProcessingIgnored, history.IgnoredReasonDisabledRepository, start, nil, nil)
+		return config.RepositoryRule{}, history.IgnoredReasonDisabledRepository, false
+	}
+	return rule, "", true
+}
+
+func (p *Processor) recordProcessing(deliveryID, status, ignoredReason string, start time.Time, checkResults []history.CheckResult, triggerResults []history.TriggerResult) {
+	if p.history == nil || deliveryID == "" {
 		return
 	}
-	p.history.SubmitProcessing(evt.DeliveryID, status, ignoredReason, time.Since(start), time.Now().UTC(), checkResults, triggerResults)
+	p.history.SubmitProcessing(deliveryID, status, ignoredReason, time.Since(start), time.Now().UTC(), checkResults, triggerResults)
 }
 
 // runTriggers выполняет применимые к событию триггеры репозитория в порядке объявления.

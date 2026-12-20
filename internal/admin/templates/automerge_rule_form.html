@@ -1,0 +1,43 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h2>{{if .Form.OriginalName}}Правило автомерджа{{else}}Новое правило автомерджа{{end}} для {{.Form.Repo}}</h2>
+    <p class="page-lead">Источник и назначения задаются регулярными выражениями Go; шаблоны используют SourceBranch, DestinationBranch, ConflictBranch, RuleName и Repo.</p>
+  </div>
+</div>
+<section class="card">
+<form method="post" action="{{.Form.ActionURL}}" class="stack">
+  <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+  <input type="hidden" name="base_hash" value="{{.Form.BaseHash}}">
+  <input type="hidden" name="repo" value="{{.Form.Repo}}">
+  <input type="hidden" name="original_name" value="{{.Form.OriginalName}}">
+  <div class="grid2">
+    <label>Имя <input type="text" name="name" value="{{.Form.Name}}" required></label>
+    <label>Метки конфликтного ПР (ID через запятую) <input type="text" name="conflict_label_ids" value="{{.Form.ConflictLabelIDs}}" placeholder="12, 15"></label>
+  </div>
+  <label class="checkbox"><input type="checkbox" name="enabled" value="1" {{if .Form.Enabled}}checked{{end}}> Включено</label>
+  <label class="checkbox"><input type="checkbox" name="force_merge" value="1" {{if .Form.ForceMerge}}checked{{end}}> force_merge (обходить обязательные проверки)</label>
+  <div class="grid2">
+    <label>source_branches (по одному regex на строку)
+      <textarea name="source_branches" rows="4">{{.Form.SourceBranchesText}}</textarea>
+    </label>
+    <label>destination_branches (по одному regex на строку)
+      <textarea name="destination_branches" rows="4">{{.Form.DestinationBranchesText}}</textarea>
+    </label>
+  </div>
+  <div class="grid2">
+    <label>merge_timeout <input type="text" name="merge_timeout" value="{{.Form.MergeTimeout}}" placeholder="5s"></label>
+    <label>merge_poll_interval <input type="text" name="merge_poll_interval" value="{{.Form.MergePollInterval}}" placeholder="2s"></label>
+  </div>
+  <label>merge_title_template <input type="text" name="merge_title_template" value="{{.Form.MergeTitleTemplate}}"></label>
+  <label>merge_body_template <textarea name="merge_body_template" rows="3">{{.Form.MergeBodyTemplate}}</textarea></label>
+  <label>conflict_branch_template <input type="text" name="conflict_branch_template" value="{{.Form.ConflictBranchTemplate}}"></label>
+  <label>conflict_title_template <input type="text" name="conflict_title_template" value="{{.Form.ConflictTitleTemplate}}"></label>
+  <label>conflict_body_template <textarea name="conflict_body_template" rows="10">{{.Form.ConflictBodyTemplate}}</textarea></label>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Сохранить</button>
+    <a class="btn btn-secondary" href="/automerge?repo={{urlquery .Form.Repo}}">Отмена</a>
+  </div>
+</form>
+</section>
+{{end}}

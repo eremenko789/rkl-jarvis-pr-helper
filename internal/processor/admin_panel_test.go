@@ -154,7 +154,7 @@ func TestProcessor_DisabledRepositoryIsIgnored(t *testing.T) {
 	h := newRecordingHistory()
 	proc := processor.New(cfg, jc, gc, nil, processor.WithHistory(h))
 	proc.Start()
-	if err := proc.Enqueue(testEvent("delivery-disabled")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(testEvent("delivery-disabled"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	proc.Stop()
@@ -186,7 +186,7 @@ func TestProcessor_DisabledCheckAndTriggerAreSkipped(t *testing.T) {
 	h := newRecordingHistory()
 	proc := processor.New(cfg, jc, gc, nil, processor.WithHistory(h))
 	proc.Start()
-	if err := proc.Enqueue(testEvent("delivery-disabled-rules")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(testEvent("delivery-disabled-rules"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	proc.Stop()
@@ -211,7 +211,7 @@ func TestProcessor_RecordsCheckAndTriggerResults(t *testing.T) {
 	h := newRecordingHistory()
 	proc := processor.New(cfg, jc, gc, nil, processor.WithHistory(h))
 	proc.Start()
-	if err := proc.Enqueue(testEvent("delivery-success")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(testEvent("delivery-success"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	proc.Stop()
@@ -242,7 +242,7 @@ func TestProcessor_RecordsFailureAndErrorResults(t *testing.T) {
 	h := newRecordingHistory()
 	proc := processor.New(cfg, jc, gc, nil, processor.WithHistory(h))
 	proc.Start()
-	if err := proc.Enqueue(testEvent("delivery-failure")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(testEvent("delivery-failure"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	proc.Stop()
@@ -269,7 +269,7 @@ func TestProcessor_RecordsJenkinsRequestErrorAsErrorResult(t *testing.T) {
 	h := newRecordingHistory()
 	proc := processor.New(cfg, jc, gc, nil, processor.WithHistory(h))
 	proc.Start()
-	if err := proc.Enqueue(testEvent("delivery-jenkins-error")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(testEvent("delivery-jenkins-error"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	proc.Stop()
@@ -295,7 +295,7 @@ func TestProcessor_HistoryFailureDoesNotAffectProcessing(t *testing.T) {
 	failing := failingHistory{}
 	proc := processor.New(cfg, jc, gc, nil, processor.WithHistory(failing))
 	proc.Start()
-	if err := proc.Enqueue(testEvent("delivery-history-error")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(testEvent("delivery-history-error"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	proc.Stop()
@@ -324,7 +324,7 @@ func TestProcessor_HotReloadSnapshotPerEvent(t *testing.T) {
 	proc := processor.New(cfg1, jc, gc, nil, processor.WithHistory(h))
 	proc.Start()
 
-	if err := proc.Enqueue(testEvent("delivery-in-flight")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(testEvent("delivery-in-flight"))); err != nil {
 		t.Fatalf("enqueue in-flight: %v", err)
 	}
 	select {
@@ -335,7 +335,7 @@ func TestProcessor_HotReloadSnapshotPerEvent(t *testing.T) {
 
 	cfg2 := historyTestConfig(t, config.RepositoryRule{Name: "org/repo", Enabled: boolPtr(false)})
 	proc.SetConfig(cfg2)
-	if err := proc.Enqueue(testEvent("delivery-after-reload")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(testEvent("delivery-after-reload"))); err != nil {
 		t.Fatalf("enqueue after reload: %v", err)
 	}
 	close(jc.unblock)

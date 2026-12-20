@@ -33,6 +33,7 @@ services:
       # при single-file bind mount (rename временного файла поверх точки монтирования).
       - ./:/etc/webhook
       - ./logs:/var/log/webhook
+      - mirror-data:/var/lib/webhook/mirrors
     ports:
       - "8080:8080"
       - "8081:8081"
@@ -45,3 +46,4 @@ services:
 
 volumes:
   postgres-data:
+  mirror-data:

@@ -123,7 +123,7 @@ func TestProcessor_TriggersRunForConfiguredEvents(t *testing.T) {
 			proc.Start()
 			defer proc.Stop()
 
-			if err := proc.Enqueue(triggerEvent(action, "main")); err != nil {
+			if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent(action, "main"))); err != nil {
 				t.Fatalf("enqueue: %v", err)
 			}
 			waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -157,7 +157,7 @@ func TestProcessor_TriggerSkippedWhenEventOrBranchDoesNotMatch(t *testing.T) {
 		triggerEvent("synchronized", "main"),
 		triggerEvent("opened", "develop"),
 	} {
-		if err := proc.Enqueue(evt); err != nil {
+		if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 			t.Fatalf("enqueue: %v", err)
 		}
 	}
@@ -199,7 +199,7 @@ func TestProcessor_MultipleTriggersRunInOrder(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(triggerEvent("opened", "main")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent("opened", "main"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -238,7 +238,7 @@ func TestProcessor_ChecksFailureDoesNotBlockTriggers(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(triggerEvent("opened", "main")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent("opened", "main"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -270,7 +270,7 @@ func TestProcessor_ClosedActionRunsTriggersWithoutChecks(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(triggerEvent("closed", "main")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent("closed", "main"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -293,7 +293,7 @@ func TestProcessor_NoApplicableTriggersNoJenkinsCallsOrComments(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(triggerEvent("opened", "main")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent("opened", "main"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -334,7 +334,7 @@ func TestProcessor_TemplateDataIsolatedBetweenTriggers(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(triggerEvent("opened", "main")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent("opened", "main"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -382,7 +382,7 @@ func TestProcessor_WaitForJobReceivesEffectiveInitialDelay(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(triggerEvent("opened", "main")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent("opened", "main"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -431,7 +431,7 @@ func TestProcessor_TriggerTemplateAndRegexErrorsDoNotBlockOthers(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(triggerEvent("opened", "main")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent("opened", "main"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -470,7 +470,7 @@ func TestProcessor_TriggerCommentErrorDoesNotBlockOthers(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(triggerEvent("opened", "main")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent("opened", "main"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &base.wg, 2*time.Second)
@@ -516,7 +516,7 @@ func TestProcessor_JenkinsAPIErrorPostsFailureComment(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(triggerEvent("opened", "main")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(triggerEvent("opened", "main"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)

@@ -10,6 +10,7 @@ import (
 	"github.com/example/gitea-jenkins-webhook/internal/gitea"
 	"github.com/example/gitea-jenkins-webhook/internal/jenkins"
 	"github.com/example/gitea-jenkins-webhook/internal/processor"
+	"github.com/example/gitea-jenkins-webhook/pkg/webhook"
 )
 
 func conventionalRule(name, contextName string, branches, allowed []string, skip *bool) config.CheckRule {
@@ -45,7 +46,7 @@ func TestProcessor_ConventionalCommitsSuccess(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -79,7 +80,7 @@ func TestProcessor_ConventionalCommitsFailure(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("reopened", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("reopened", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -129,7 +130,7 @@ func TestProcessor_ConventionalCommitsSkipsMergeByDefault(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -152,7 +153,7 @@ func TestProcessor_ConventionalCommitsSkipMergeDisabled(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -181,7 +182,7 @@ func TestProcessor_ConventionalCommitsCustomAllowedTypes(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -207,7 +208,7 @@ func TestProcessor_ConventionalCommitsListError(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -242,7 +243,7 @@ func TestProcessor_MixedChecksBothRun(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -278,7 +279,7 @@ func TestProcessor_MixedChecksFileListErrorDoesNotBlockConventional(t *testing.T
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -313,7 +314,7 @@ func TestProcessor_MixedChecksCommitListErrorDoesNotBlockFile(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -341,7 +342,7 @@ func TestProcessor_ConventionalCommitsSkipsUnmatchedBranch(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "develop", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "develop", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -360,7 +361,7 @@ func TestProcessor_ConventionalCommitsMissingSHA(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", ""))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -379,7 +380,7 @@ func TestProcessor_ConventionalCommitsIgnoresClosed(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("closed", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("closed", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -405,7 +406,7 @@ func TestProcessor_MixedChecksConventionalFailureCommentsOnce(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -431,7 +432,7 @@ func TestProcessor_ConventionalCommitsFailureCommentKeepsJenkinsComment(t *testi
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("opened", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("opened", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -469,7 +470,7 @@ func TestProcessor_ConventionalCommitsFailureCommentErrorDoesNotPanic(t *testing
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)

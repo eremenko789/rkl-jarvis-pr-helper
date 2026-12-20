@@ -102,6 +102,23 @@ func SanitizeCheckResult(r *CheckResult, secrets []string) {
 	r.Error = maskSecrets(r.Error, secrets)
 }
 
+// SanitizeAutomergeRun маскирует секреты в текстовых полях выполнения автомерджа.
+func SanitizeAutomergeRun(r *AutomergeRun, secrets []string) {
+	if r == nil {
+		return
+	}
+	r.Repository = maskSecrets(r.Repository, secrets)
+	r.RuleName = maskSecrets(r.RuleName, secrets)
+	r.SourceBranch = maskSecrets(r.SourceBranch, secrets)
+	r.DestinationBranch = maskSecrets(r.DestinationBranch, secrets)
+	r.SourceSHA = maskSecrets(r.SourceSHA, secrets)
+	r.DestinationSHABefore = maskSecrets(r.DestinationSHABefore, secrets)
+	r.DestinationSHAAfter = maskSecrets(r.DestinationSHAAfter, secrets)
+	r.ConflictBranch = maskSecrets(r.ConflictBranch, secrets)
+	r.PRURL = maskSecrets(r.PRURL, secrets)
+	r.Error = maskSecrets(r.Error, secrets)
+}
+
 // SanitizeTriggerResult маскирует секреты в текстовых полях результата триггера.
 func SanitizeTriggerResult(r *TriggerResult, secrets []string) {
 	if r == nil {

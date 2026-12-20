@@ -72,7 +72,7 @@ func TestProcessor_PullRequestNumberFallbackForCheckRequestsAndFailureComment(t 
 	evt := prEvent("synchronized", "main", "headsha")
 	evt.PullRequest.Number = 0
 	evt.Number = 77
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -115,7 +115,7 @@ func TestProcessor_PullRequestNumberFallbackForJenkinsSuccessComment(t *testing.
 		PullRequest: webhook.PullRequest{Number: 0, Title: "test"},
 		Repository:  webhook.Repository{FullName: "org/repo"},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -154,7 +154,7 @@ func TestProcessor_PullRequestNumberFallbackForJenkinsFailureComment(t *testing.
 		PullRequest: webhook.PullRequest{Number: 0, Title: "test"},
 		Repository:  webhook.Repository{FullName: "org/repo"},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -194,7 +194,7 @@ func TestProcessor_PullRequestNumberPrefersPullRequestNumberOnMismatch(t *testin
 	evt := prEvent("opened", "main", "headsha")
 	evt.PullRequest.Number = 42
 	evt.Number = 99
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)

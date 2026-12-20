@@ -30,7 +30,15 @@ go run ./cmd/webhook-service run -config config.yaml
 go run ./cmd/webhook-service check -config config.yaml
 ```
 
-Подробности по ключам — в [configuration.md](configuration.md), по командам и кодам возврата — в [openspec/specs/service-cli/spec.md](../openspec/specs/service-cli/spec.md).
+Подробности по ключам — в [configuration.md](configuration.md), по командам и кодам возврата — в [openspec/specs/service-cli/spec.md](../openspec/specs/service-cli/spec.md) и [дельта-спецификации service-cli](../openspec/changes/add-automerge/specs/service-cli/spec.md).
+
+## Автомердж и bare-зеркала
+
+- Для правил `repositories[].automerge` нужен установленный `git`, поддерживающий `git merge-tree --write-tree` (проверяется `check` и при старте `run`), и непустой `gitea.mirror_dir`. Путь к git задаётся `gitea.git_binary`, таймаут выполнения git-команд — `gitea.git_command_timeout` (по умолчанию `2m`). Для репозиториев с Git LFS установите `git-lfs` (в Docker-образах он уже есть).
+- При старте `run` каталог `gitea.mirror_dir` создаётся при необходимости, а bare-зеркала всех репозиториев с включёнными правилами синхронизируются до начала приёма вебхуков; ошибка любой подготовки завершает запуск. Без правил автомерджа git и каталог не требуются.
+- В Docker-образах установлены `git`, `git-lfs` и `ca-certificates`; в compose-стендах том `mirror-data` монтируется в `/var/lib/webhook/mirrors`, поэтому зеркала переживают перезапуск контейнера.
+- Для слияний через PR токен `gitea.token` должен иметь права на создание/слияние PR и меток; для `force_merge: true` — принадлежать пользователю из merge whitelist с правами администратора/bypass (иначе Gitea вернёт `405`, ошибка попадёт в историю). `delete_branch_after_merge: false` передаётся всегда, исходная ветка сохраняется.
+- Вебхук Gitea на репозиторий должен доставлять события Pull Request и Push: `push` в ветку-источник запускает правила автомерджа, проверки и триггеры для push не выполняются. Детали — в [automerge](../openspec/changes/add-automerge/specs/automerge/spec.md), пошаговое руководство — в [automerge.md](automerge.md).
 
 ## Локальный запуск
 
@@ -51,9 +59,9 @@ go run ./cmd/webhook-service check -config config.yaml
 
 ## Docker и Docker Compose
 
-- `Dockerfile`: многоэтапная сборка на `golang:1.27.5`, образ на `ubuntu:noble`; бинарник запускается с `/etc/webhook/config.yaml` и флагом `--debug`, каталог `/etc/webhook/backups` создаётся в образе.
+- `Dockerfile`: многоэтапная сборка на `golang:1.27.5`, образ на `ubuntu:noble` с `git` и `ca-certificates`; бинарник запускается с `/etc/webhook/config.yaml` и флагом `--debug`, каталоги `/etc/webhook/backups` и `/var/lib/webhook/mirrors` создаются в образе.
 - Сборка образа: `make docker-build` или `docker build -t gitea-jenkins-webhook .`.
-- `docker-compose.yml` поднимает PostgreSQL 19 и webhook-service, монтирует каталог проекта в `/etc/webhook` (writable), поэтому `./config.yaml` доступен как `/etc/webhook/config.yaml`, а бэкапы создаются в `./backups`; публикует порты `8080` (основной сервер) и `8081` (панель). В конфиге при этом должно быть `server.listen_addr: ":8080"` и `admin.listen_addr: ":8081"`, а `storage.dsn` указывать на хост `postgres`.
+- `docker-compose.yml` поднимает PostgreSQL 19 и webhook-service, монтирует каталог проекта в `/etc/webhook` (writable), поэтому `./config.yaml` доступен как `/etc/webhook/config.yaml`, а бэкапы создаются в `./backups`, и том `mirror-data` в `/var/lib/webhook/mirrors` для bare-зеркал; публикует порты `8080` (основной сервер) и `8081` (панель). В конфиге при этом должно быть `server.listen_addr: ":8080"` и `admin.listen_addr: ":8081"`, а `storage.dsn` указывать на хост `postgres`.
 - Переменные Compose: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (по умолчанию `webhook`), `WEBHOOK_ADMIN_USER`, `WEBHOOK_ADMIN_PASSWORD` (задайте свои значения, значения по умолчанию предназначены только для примера).
 - `make docker-run` запускает тот же стек Docker Compose (`docker compose up -d --build`) с PostgreSQL 19 и webhook-service; перед запуском нужен `./config.yaml` и при необходимости — переменные окружения администратора и PostgreSQL (подробности — в `makefiles/docker.mk`).
 

@@ -10,6 +10,7 @@ import (
 	"github.com/example/gitea-jenkins-webhook/internal/gitea"
 	"github.com/example/gitea-jenkins-webhook/internal/jenkins"
 	"github.com/example/gitea-jenkins-webhook/internal/processor"
+	"github.com/example/gitea-jenkins-webhook/pkg/webhook"
 )
 
 func openPRsRule(name, contextName string, branches, patterns []string) config.CheckRule {
@@ -47,7 +48,7 @@ func TestProcessor_OpenPRsSuccess(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -80,7 +81,7 @@ func TestProcessor_OpenPRsFailure(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("reopened", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("reopened", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -116,7 +117,7 @@ func TestProcessor_OpenPRsFailureOnlyStatusWithJenkinsComment(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("opened", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("opened", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -139,7 +140,7 @@ func TestProcessor_OpenPRsListError(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -168,7 +169,7 @@ func TestProcessor_OpenPRsSkipsUnmatchedBranch(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("opened", "develop", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("opened", "develop", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -190,7 +191,7 @@ func TestProcessor_OpenPRsMissingSHA(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", ""))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -209,7 +210,7 @@ func TestProcessor_OpenPRsIgnoresClosed(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("closed", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("closed", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -232,7 +233,7 @@ func TestProcessor_OpenPRsStatusPostError(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -258,7 +259,7 @@ func TestProcessor_OpenPRsTwoRulesFetchOnce(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -298,7 +299,7 @@ func TestProcessor_MixedChecksIncludingOpenPRs(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -338,7 +339,7 @@ func TestProcessor_OpenPRsSkippedByTitle(t *testing.T) {
 
 	evt := prEvent("synchronized", "main", "headsha")
 	evt.PullRequest.Title = "[FIX_AUTOMERGE] fix automerge"
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -377,7 +378,7 @@ func TestProcessor_OpenPRsSkippedCustomDescriptionEvenOnAPIError(t *testing.T) {
 
 	evt := prEvent("synchronized", "main", "headsha")
 	evt.PullRequest.Title = "[FIX_AUTOMERGE] fix automerge"
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -414,7 +415,7 @@ func TestProcessor_OpenPRsSkipDoesNotApplyToOtherTitle(t *testing.T) {
 
 	evt := prEvent("synchronized", "main", "headsha")
 	evt.PullRequest.Title = "feat: regular pull request"
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -443,7 +444,7 @@ func TestProcessor_MixedOpenPRsRulesSkippedAndChecked(t *testing.T) {
 
 	evt := prEvent("synchronized", "main", "headsha")
 	evt.PullRequest.Title = "[FIX_AUTOMERGE] fix automerge"
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -482,7 +483,7 @@ func TestProcessor_MixedOpenPRsSkippedRuleIgnoresAPIError(t *testing.T) {
 
 	evt := prEvent("synchronized", "main", "headsha")
 	evt.PullRequest.Title = "[FIX_AUTOMERGE] fix automerge"
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -522,7 +523,7 @@ func TestProcessor_MixedChecksOpenPRsListErrorDoesNotBlockOthers(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)

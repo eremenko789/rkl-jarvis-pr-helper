@@ -16,8 +16,37 @@ import (
 	"github.com/example/gitea-jenkins-webhook/internal/gitea"
 	"github.com/example/gitea-jenkins-webhook/internal/jenkins"
 	"github.com/example/gitea-jenkins-webhook/internal/jobpattern"
+	"github.com/example/gitea-jenkins-webhook/internal/mirror"
 	"github.com/example/gitea-jenkins-webhook/internal/storage"
 )
+
+var (
+	checkAutomergeGitSupport = func(ctx context.Context, binary string) error {
+		return mirror.New("", "", "", false, nil, mirror.WithGitBinary(binary)).CheckGitSupport(ctx)
+	}
+	checkMirrorDirWritable = checkMirrorDir
+)
+
+func checkMirrorDir(dir string) error {
+	if dir == "" {
+		return fmt.Errorf("gitea.mirror_dir is empty")
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("gitea.mirror_dir is not accessible: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("gitea.mirror_dir is not a directory")
+	}
+	f, err := os.CreateTemp(dir, ".webhook-mirror-check-*")
+	if err != nil {
+		return fmt.Errorf("gitea.mirror_dir is not writable: %w", err)
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return nil
+}
 
 // checkStore — минимальный интерфейс хранилища для проверки подключения PostgreSQL.
 type checkStore interface {
@@ -104,6 +133,22 @@ func runCheck(configPath string, logger *slog.Logger, stdout, stderr io.Writer) 
 	}
 
 	ctx := context.Background()
+	if cfg.HasAutomergeRules() {
+		if err := checkAutomergeGitSupport(ctx, cfg.Gitea.EffectiveGitBinary()); err != nil {
+			fmt.Fprintf(stderr, "✗ Automerge git check failed: %v\n", err)
+			result.errors++
+		} else {
+			fmt.Fprintln(stdout, "✓ Git supports merge-tree --write-tree")
+			result.passed++
+		}
+		if err := checkMirrorDirWritable(cfg.Gitea.MirrorDir); err != nil {
+			fmt.Fprintf(stderr, "✗ Automerge mirror directory check failed: %v\n", err)
+			result.errors++
+		} else {
+			fmt.Fprintf(stdout, "✓ Mirror directory %s is writable\n", cfg.Gitea.MirrorDir)
+			result.passed++
+		}
+	}
 
 	// Additional check: PostgreSQL accessibility without changing schema or data.
 	checkCtx, cancelCheck := context.WithTimeout(ctx, 10*time.Second)

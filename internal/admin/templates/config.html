@@ -27,6 +27,7 @@
     <dt>jenkins.insecure_skip_verify</dt><dd>{{.Jenkins.InsecureSkipVerify}}</dd>
     <dt>gitea.base_url</dt><dd>{{.Gitea.BaseURL}}</dd>
     <dt>gitea.token</dt><dd>{{if .Gitea.Token}}{{.Gitea.Token}}{{else}}—{{end}}</dd>
+    <dt>gitea.mirror_dir</dt><dd>{{if .Gitea.MirrorDir}}{{.Gitea.MirrorDir}}{{else}}—{{end}}</dd>
     <dt>gitea.sync_interval</dt><dd>{{.Gitea.EffectiveSyncInterval}}</dd>
     <dt>gitea.insecure_skip_verify</dt><dd>{{.Gitea.InsecureSkipVerify}}</dd>
     <dt>metrics.auth_token</dt><dd>{{if .Metrics.AuthToken}}{{.Metrics.AuthToken}}{{else}}—{{end}}</dd>
@@ -54,6 +55,14 @@
       <li>{{.Name}} ({{.Type}}) — <span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включён{{else}}отключён{{end}}</span> · события: {{join .Events ", "}}{{if .JenkinsJobLink}} · pattern: <code>{{.JenkinsJobLink.JobPattern}}</code>{{end}}</li>
       {{else}}
       <li class="muted">нет триггеров</li>
+      {{end}}
+    </ul>
+    <p class="muted">Автомердж:</p>
+    <ul>
+      {{range .Automerge}}
+      <li>{{.Name}} — <span class="badge {{if .IsEnabled}}badge-success{{else}}badge-neutral{{end}}">{{if .IsEnabled}}включено{{else}}отключено{{end}}</span> · {{join .SourceBranches ", "}} → {{join .DestinationBranches ", "}}</li>
+      {{else}}
+      <li class="muted">нет правил автомерджа</li>
       {{end}}
     </ul>
   </div>

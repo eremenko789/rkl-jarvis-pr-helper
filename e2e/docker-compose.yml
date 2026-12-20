@@ -2,7 +2,7 @@ name: gitea-jenkins-e2e
 
 services:
   gitea:
-    image: gitea/gitea:1.22
+    image: gitea/gitea:28.4.0
     container_name: e2e-gitea
     restart: unless-stopped
     environment:
@@ -15,7 +15,8 @@ services:
       - GITEA__server__DISABLE_SSH=true
       - GITEA__security__INSTALL_LOCK=true
       - GITEA__service__DISABLE_REGISTRATION=true
-      - GITEA__webhook__ALLOWED_HOST_LIST=*
+      - GITEA__security__ALLOWED_HOST_LIST=172.16.0.0/12
+      - GITEA__webhook__ALLOWED_HOST_LIST=172.16.0.0/12
       - GITEA__mailer__ENABLED=false
       - GITEA__log__LEVEL=Info
     volumes:
@@ -49,7 +50,7 @@ services:
       start_period: 20s
 
   init:
-    image: gitea/gitea:1.22
+    image: gitea/gitea:28.4.0
     container_name: e2e-init
     user: root
     entrypoint: ["/bin/sh", "/init/init.sh"]
@@ -104,6 +105,7 @@ services:
         condition: service_healthy
     volumes:
       - webhook-config:/etc/webhook
+      - mirror-data:/var/lib/webhook/mirrors
     ports:
       - "18081:8080"
       - "18082:8081"
@@ -144,4 +146,5 @@ volumes:
   gitea-data:
   jenkins-data:
   webhook-config:
+  mirror-data:
   postgres-data:

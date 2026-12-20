@@ -293,7 +293,7 @@ func TestHandleWebhook_UnsupportedEvent(t *testing.T) {
 
 	body := &trackingReader{}
 	req := httptest.NewRequest(http.MethodPost, "/webhook", body)
-	req.Header.Set("X-Gitea-Event", "push")
+	req.Header.Set("X-Gitea-Event", "issues")
 	rec := httptest.NewRecorder()
 	srv.handleWebhook(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -687,7 +687,7 @@ func TestServer_WebhookAcceptanceCounters(t *testing.T) {
 		proc := processor.New(cfg, blockingJenkins{}, &nopGitea{}, nil)
 		srv := New(cfg, proc, nil)
 		req := httptest.NewRequest(http.MethodPost, "/webhook", nil)
-		req.Header.Set("X-Gitea-Event", "push")
+		req.Header.Set("X-Gitea-Event", "issues")
 		rec := httptest.NewRecorder()
 		srv.server.Handler.ServeHTTP(rec, req)
 		if rec.Code != http.StatusBadRequest {

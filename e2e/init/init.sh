@@ -41,6 +41,18 @@ if [ -z "$GITEA_TOKEN" ]; then
   exit 1
 fi
 
+# Создаём репозитории с правилами автомерджа заранее, чтобы сервис мог
+# синхронизировать bare-зеркала при старте до приёма вебхуков.
+for repo in automerge automerge-conflict automerge-panel; do
+  if ! curl -fsS -o /dev/null \
+    -H "Authorization: token ${GITEA_TOKEN}" \
+    -H "Content-Type: application/json" \
+    -X POST "http://localhost:3000/api/v1/user/repos" \
+    -d "{\"name\":\"${repo}\",\"auto_init\":true,\"default_branch\":\"main\",\"private\":false}"; then
+    echo "[e2e-init] repository e2e/${repo} already exists or could not be created (continuing)"
+  fi
+done
+
 export GITEA_TOKEN
 mkdir -p /out
 envsubst '${GITEA_TOKEN}' < /template/webhook.yaml > /out/config.yaml

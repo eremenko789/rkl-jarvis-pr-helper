@@ -1,6 +1,6 @@
 # Локальный E2E-стенд Gitea + Jenkins + PostgreSQL
 
-Стенд поднимает в Docker Compose настоящие Gitea, Jenkins и PostgreSQL 19, сервис `webhook-service`, Prometheus, Grafana и init-контейнер, затем прогоняет end-to-end сценарии и формирует отчёт в Markdown и PDF со скриншотами.
+Стенд поднимает в Docker Compose настоящие Gitea 28.4.0, Jenkins и PostgreSQL 19, сервис `webhook-service` с `git` и томом зеркал, Prometheus, Grafana и init-контейнер, затем прогоняет end-to-end сценарии и формирует отчёт в Markdown и PDF со скриншотами.
 
 ## Запуск
 
@@ -25,7 +25,7 @@ make e2e
 
 Внутри сети Docker: `webhook-service` обращается к `http://gitea:3000/api/v1`, `http://jenkins:8080` и `postgres:5432`; Gitea отправляет вебхуки на `http://webhook-service:8080/webhook`; Prometheus скрейпит `http://webhook-service:8080/metrics` с bearer-токеном; Grafana использует datasource `http://prometheus:9090`.
 
-Том `webhook-config` с `config.yaml` и каталогом `backups` монтируется в контейнер `webhook-service` на запись: панель администрирования редактирует правила и создаёт резервные копии конфигурации.
+Том `webhook-config` с `config.yaml` и каталогом `backups` монтируется в контейнер `webhook-service` на запись: панель администрирования редактирует правила и создаёт резервные копии конфигурации. Том `mirror-data` монтируется в `/var/lib/webhook/mirrors` и сохраняет bare-зеркала между перезапусками/пересозданиями контейнера. Gitea настроена на доставку вебхуков на приватный адрес Docker-сети (`GITEA__security__ALLOWED_HOST_LIST`/`GITEA__webhook__ALLOWED_HOST_LIST`), вебхук репозиториев доставляет события Pull Request и Push.
 
 ## Артефакты
 
@@ -77,9 +77,9 @@ make e2e
 
 ## Примечания
 
-- Сценарии покрывают все типы проверок, событие `synchronized`, выбор события триггерами (`opened`/`reopened`), таймаут Jenkins, доступ к `/metrics` (401 без токена, OpenMetrics с bearer-токеном), загрузку дашборда Grafana с активным скрейпом Prometheus, а также панель администрирования: вход и маскирование секретов, CSRF, историю принятых и отклонённых вебхуков, статистику, синхронизацию каталога Gitea, добавление отсутствующего репозитория, изменение и отключение правила с горячим применением, бэкап и откат конфигурации, новые метрики; состав и ожидания — в `e2e/e2e_test.go` и `e2e/admin_test.go`.
+- Сценарии покрывают все типы проверок, событие `synchronized`, выбор события триггерами (`opened`/`reopened`), таймаут Jenkins, доступ к `/metrics` (401 без токена, OpenMetrics с bearer-токеном), загрузку дашборда Grafana с активным скрейпом Prometheus, панель администрирования и автомердж: готовность и сохранность bare-зеркал, успешный merge-коммит в несколько веток-назначений, конфликт с draft/WIP ПР-заготовкой и переиспользование, ручное разрешение конфликта, `up_to_date`, включение правила с фоновой инициализацией зеркала, ручной запуск, граф/историю/зеркала, удаление и пересоздание зеркала, новые метрики; состав и ожидания — в `e2e/automerge_test.go`, `e2e/e2e_test.go` и `e2e/admin_test.go`.
 - Ветки и файлы в сценариях имеют уникальный суффикс запуска, поэтому тесты можно повторять на том же стенде без очистки томов.
-- Стенд описан в `e2e/docker-compose.yml`; конфигурация сервиса — в `e2e/config/webhook.template.yaml` (секции `storage`, `admin`, `gitea.sync_interval`); токен Gitea создаётся `e2e/init/init.sh` один раз и хранится в томе; PostgreSQL использует отдельный том `postgres-data`. Токен `/metrics` в стенде задан в `metrics.auth_token` шаблона (`e2e-metrics-token`).
+- Стенд описан в `e2e/docker-compose.yml`; конфигурация сервиса — в `e2e/config/webhook.template.yaml` (секции `storage`, `admin`, `gitea.mirror_dir`, `gitea.sync_interval`, правила `automerge` тестовых репозиториев); токен Gitea создаётся `e2e/init/init.sh` один раз и хранится в томе; init заранее создаёт репозитории с включёнными правилами автомерджа для готовности зеркал при старте; PostgreSQL использует отдельный том `postgres-data`. Токен `/metrics` в стенде задан в `metrics.auth_token` шаблона (`e2e-metrics-token`).
 - Провижининг Grafana и конфигурация Prometheus — в `e2e/grafana/provisioning/` и `e2e/prometheus/prometheus.yml`; шаблон дашборда — `grafana/dashboard.json` (правило его синхронизации с метриками — в `AGENTS.md`).
 - Для чистого старта: `make e2e-clean`, затем `make e2e-up`.
 - `webhook-service` в стенде использует локально собранный бинарник под архитектуру хоста.

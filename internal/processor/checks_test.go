@@ -160,7 +160,7 @@ func TestProcessor_FileBlacklistSuccess(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "headsha")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "headsha"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -190,7 +190,7 @@ func TestProcessor_FileBlacklistFailure(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("reopened", "release/2", "abc")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("reopened", "release/2", "abc"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -224,7 +224,7 @@ func TestProcessor_FileBlacklistPreviousFilename(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "abc")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "abc"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -247,7 +247,7 @@ func TestProcessor_FileBlacklistSkipsUnmatchedBranch(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("opened", "develop", "abc")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("opened", "develop", "abc"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -273,7 +273,7 @@ func TestProcessor_FileBlacklistSynchronizedWithoutJenkins(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "topic", "abc")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "topic", "abc"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -299,7 +299,7 @@ func TestProcessor_FileBlacklistListError(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("opened", "main", "abc")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("opened", "main", "abc"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -322,7 +322,7 @@ func TestProcessor_FileBlacklistMissingSHA(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("opened", "main", "")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("opened", "main", ""))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -341,7 +341,7 @@ func TestProcessor_FileBlacklistIgnoresClosed(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("closed", "main", "abc")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("closed", "main", "abc"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -365,7 +365,7 @@ func TestProcessor_FileBlacklistWithJenkinsComment(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("opened", "main", "abc")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("opened", "main", "abc"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -394,7 +394,7 @@ func TestProcessor_FileBlacklistTwoMatchingRules(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "abc")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "abc"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -424,7 +424,7 @@ func TestProcessor_FileBlacklistStatusPostError(t *testing.T) {
 	proc.Start()
 	defer proc.Stop()
 
-	if err := proc.Enqueue(prEvent("synchronized", "main", "abc")); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(prEvent("synchronized", "main", "abc"))); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gc.wg, 2*time.Second)
@@ -451,7 +451,7 @@ func TestProcessor_FileBlacklistSkipsOtherRepository(t *testing.T) {
 
 	evt := prEvent("synchronized", "main", "abc")
 	evt.Repository.FullName = "org/other"
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)

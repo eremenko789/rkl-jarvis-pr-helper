@@ -126,7 +126,7 @@ func TestProcessor_PostsSuccessComment(t *testing.T) {
 		},
 	}
 
-	if err := proc.Enqueue(event); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(event)); err != nil {
 		t.Fatalf("enqueue failed: %v", err)
 	}
 
@@ -188,7 +188,7 @@ func TestProcessor_PostsFailureCommentWhenNoJobFound(t *testing.T) {
 		},
 	}
 
-	if err := proc.Enqueue(event); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(event)); err != nil {
 		t.Fatalf("enqueue failed: %v", err)
 	}
 
@@ -230,11 +230,11 @@ func TestProcessor_EnqueueNotStarted(t *testing.T) {
 	}
 	proc := processor.New(cfg, stubJenkins{}, newStubGitea(t), nil)
 	// Do not Start
-	err := proc.Enqueue(webhook.PullRequestEvent{
+	err := proc.Enqueue(webhook.NewPullRequestEvent(webhook.PullRequestEvent{
 		Action:      "opened",
 		Repository:  webhook.Repository{FullName: "org/repo"},
 		PullRequest: webhook.PullRequest{Number: 1},
-	})
+	}))
 	if err == nil {
 		t.Fatal("expected error when enqueue without start")
 	}
@@ -266,7 +266,7 @@ func TestProcessor_EnqueueQueueFull(t *testing.T) {
 		Repository:  webhook.Repository{FullName: "org/repo"},
 		PullRequest: webhook.PullRequest{Number: 1},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("first enqueue: %v", err)
 	}
 	// Ждём, пока воркер заберёт событие #1 и войдёт в WaitForJob (буфер очереди пуст).
@@ -276,13 +276,13 @@ func TestProcessor_EnqueueQueueFull(t *testing.T) {
 		close(blockChan)
 		t.Fatal("worker did not enter WaitForJob in time")
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("second enqueue: %v", err)
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("third enqueue: %v", err)
 	}
-	err := proc.Enqueue(evt)
+	err := proc.Enqueue(webhook.NewPullRequestEvent(evt))
 	if err == nil {
 		close(blockChan)
 		t.Fatal("expected error when queue full")
@@ -404,7 +404,7 @@ func TestProcessor_ProcessEvent_RepoNotConfigured(t *testing.T) {
 		Repository:  webhook.Repository{FullName: "other/repo"},
 		PullRequest: webhook.PullRequest{Number: 1},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -441,7 +441,7 @@ func TestProcessor_ProcessEvent_IgnoredAction(t *testing.T) {
 			Repository:  webhook.Repository{FullName: "org/repo"},
 			PullRequest: webhook.PullRequest{Number: 1},
 		}
-		if err := proc.Enqueue(evt); err != nil {
+		if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 			t.Fatalf("enqueue: %v", err)
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -475,7 +475,7 @@ func TestProcessor_ProcessEvent_EmptyRepoName(t *testing.T) {
 		Repository:  webhook.Repository{FullName: ""},
 		PullRequest: webhook.PullRequest{Number: 1},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -516,7 +516,7 @@ func TestProcessor_WaitForJobReturnsError(t *testing.T) {
 		Repository:  webhook.Repository{FullName: "org/repo"},
 		PullRequest: webhook.PullRequest{Number: 1},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	waitWithTimeout(t, &gClient.wg, 2*time.Second)
@@ -557,7 +557,7 @@ func TestProcessor_PostCommentFails(t *testing.T) {
 		Repository:  webhook.Repository{FullName: "org/repo"},
 		PullRequest: webhook.PullRequest{Number: 7},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	// Дам воркеру время обработать; процессор логирует ошибку и не паникует
@@ -593,7 +593,7 @@ func TestProcessor_InvalidCommentTemplate(t *testing.T) {
 		Repository:  webhook.Repository{FullName: "org/repo"},
 		PullRequest: webhook.PullRequest{Number: 1},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(500 * time.Millisecond)
@@ -629,7 +629,7 @@ func TestProcessor_ProcessEvent_InvalidJobPattern(t *testing.T) {
 		Repository:  webhook.Repository{FullName: "org/repo"},
 		PullRequest: webhook.PullRequest{Number: 1},
 	}
-	if err := proc.Enqueue(evt); err != nil {
+	if err := proc.Enqueue(webhook.NewPullRequestEvent(evt)); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
