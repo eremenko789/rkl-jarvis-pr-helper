@@ -24,7 +24,6 @@
 - **WHEN** Jenkins или Gitea недоступны или не отвечают
 - **THEN** `GET /metrics` всё равно возвращает `200 OK` с метриками
 - **AND** запрос не инициирует обращений к Jenkins и Gitea
-
 ### Requirement: Опциональная авторизация эндпоинта метрик
 При непустом `metrics.auth_token` запрос `GET /metrics` SHALL требовать заголовок `Authorization: Bearer <token>`; при пустом или отсутствующем `metrics.auth_token` авторизация SHALL быть отключена. Токен SHALL сравниваться за постоянное время, SHALL NOT логироваться и SHALL NOT попадать в ответ. Авторизация SHALL распространяться только на `/metrics`.
 
@@ -46,7 +45,6 @@
 #### Scenario: Другие маршруты без авторизации
 - **WHEN** `metrics.auth_token` непуст и выполняются запросы `GET /health` и `POST /webhook` без заголовка `Authorization`
 - **THEN** они обрабатываются как обычно и не требуют токена
-
 ### Requirement: Ошибка сбора метрик
 При ошибке сбора или кодирования метрик сервис SHALL возвращать `500 Internal Server Error` и SHALL NOT отдавать частичную или невалидную экспозицию.
 
@@ -55,7 +53,6 @@
 - **THEN** возвращается `500 Internal Server Error`
 - **AND** тело ответа не содержит частичной экспозиции OpenMetrics
 - **AND** ошибка записывается в лог
-
 ### Requirement: Метаданные и именование метрик
 Каждое семейство метрик SHALL иметь строку `# HELP` с непустым описанием и строку `# TYPE` с типом. Имена семейств SHALL быть в snake_case; метрики сервиса SHALL иметь префикс `webhook_service_`; счётчики метрик сервиса — суффикс `_total`, гистограммы — суффикс `_seconds` и серии `_bucket`, `_count` и `_sum`.
 
@@ -68,7 +65,6 @@
 - **WHEN** в экспозиции присутствует счётчик метрик сервиса
 - **THEN** его серии заканчиваются на `_total`
 - **AND** гистограмма метрик сервиса имеет имя с суффиксом `_seconds` и серии с суффиксами `_bucket`, `_count` и `_sum`
-
 ### Requirement: Монотонность и сброс счётчиков
 Значения счётчиков SHALL быть неотрицательными, начинаться с нуля при запуске процесса и монотонно не убывать до его завершения. Сбор метрик SHALL NOT сбрасывать счётчики и SHALL возвращать снимок значений на момент запроса.
 
@@ -80,7 +76,6 @@
 #### Scenario: Перезапуск процесса
 - **WHEN** процесс сервиса перезапущен
 - **THEN** счётчики снова начинаются с нуля и не восстанавливаются из сохранённого состояния
-
 ### Requirement: Метрики HTTP-запросов
 Сервис SHALL экспортировать `webhook_service_http_requests_total{method,route,status}`, `webhook_service_http_request_duration_seconds{method,route}` и `webhook_service_http_requests_in_flight` для HTTP-запросов. Метка `route` SHALL принимать только значения `/health`, `/webhook`, `/metrics`, `other`; `method` — стандартный HTTP-метод или `other`; `status` — код ответа.
 
@@ -98,7 +93,6 @@
 - **WHEN** запрос направлен на незарегистрированный путь или использует нестандартный HTTP-метод
 - **THEN** метка `route` равна `other` или метка `method` равна `other`
 - **AND** число серий метрик не растёт с разнообразием путей и методов
-
 ### Requirement: Метрики приёма вебхуков
 Сервис SHALL экспортировать счётчики `webhook_service_webhook_requests_accepted_total` и `webhook_service_webhook_requests_rejected_total{reason}`. Значение `reason` SHALL быть одним из `unsupported_event`, `invalid_body`, `invalid_signature`, `invalid_payload`, `queue_unavailable`.
 
@@ -110,7 +104,6 @@
 - **WHEN** `POST /webhook` завершился ошибкой: неподдерживаемое событие, ошибка чтения тела, неверная подпись, некорректный JSON или недоступная очередь
 - **THEN** `webhook_service_webhook_requests_rejected_total` увеличивается на 1 с соответствующим `reason`: `unsupported_event`, `invalid_body`, `invalid_signature`, `invalid_payload` или `queue_unavailable`
 - **AND** счётчик принятых и счётчики других причин не увеличиваются
-
 ### Requirement: Метрики обработки событий
 Сервис SHALL экспортировать счётчик `webhook_service_events_processed_total{result}` и гистограмму `webhook_service_event_processing_duration_seconds{result}`. Значение `result` SHALL быть `processed` для события репозитория из конфигурации и `ignored` для события с пустым или незарегистрированным репозиторием.
 
@@ -123,7 +116,6 @@
 - **WHEN** событие не содержит имя репозитория или репозиторий отсутствует в конфигурации
 - **THEN** счётчик и гистограмма увеличиваются с `result="ignored"`
 - **AND** обращения к Gitea и Jenkins не выполняются
-
 ### Requirement: Метрики очереди и пула воркеров
 Сервис SHALL экспортировать gauge `webhook_service_queue_length` (текущее число событий в очереди), `webhook_service_queue_capacity` (значение `server.queue_size`) и `webhook_service_workers` (значение `server.worker_pool_size`).
 
@@ -136,7 +128,6 @@
 - **WHEN** сервис запущен с `server.worker_pool_size` и `server.queue_size`
 - **THEN** `webhook_service_workers` равен `server.worker_pool_size`
 - **AND** `webhook_service_queue_capacity` равен `server.queue_size`
-
 ### Requirement: Метрики среды выполнения и процесса
 Сервис SHALL экспортировать стандартные метрики среды выполнения Go (`go_*`), включая число горутин, статистику памяти и GC. На операционных системах с поддержкой метрик процесса (Linux, Windows) сервис SHALL также экспортировать метрики процесса (`process_*`): CPU, память, открытые дескрипторы и время запуска.
 
@@ -144,7 +135,6 @@
 - **WHEN** получена экспозиция `/metrics`
 - **THEN** в ней присутствуют семейства `go_goroutines` и `go_memstats_alloc_bytes`
 - **AND** на Linux и Windows присутствует хотя бы одно семейство с префиксом `process_`
-
 ### Requirement: Ограничение кардинальности и защита данных
 Метки метрик SHALL NOT содержать значения вне фиксированных наборов: имена репозиториев, номера и названия pull request, URL, имена задач Jenkins, значения заголовков и параметров запроса. Экспозиция SHALL NOT содержать секрет вебхука, токены Gitea и Jenkins и иные учётные данные.
 
@@ -156,7 +146,6 @@
 - **WHEN** в конфигурации заданы `server.webhook_secret`, `gitea.token`, `jenkins.api_token` и `metrics.auth_token`
 - **THEN** ни одно из этих значений не встречается в теле ответа `GET /metrics`
 - **AND** значения секретов не записываются в лог при обработке запросов к `/metrics`
-
 ### Requirement: Метрики истории, перезагрузки правил и синхронизации каталога
 Сервис SHALL экспортировать счётчик `webhook_service_history_writes_total{stage,result}` (`stage`: `webhook`, `processing`; `result`: `recorded`, `failed`, `dropped`), счётчик `webhook_service_config_reloads_total{result}` (`result`: `success`, `failure`), счётчик `webhook_service_gitea_sync_total{result}` (`result`: `success`, `failure`) и гистограмму `webhook_service_gitea_sync_duration_seconds` длительности синхронизации каталога. Значения меток SHALL быть только из перечисленных наборов.
 
@@ -176,10 +165,39 @@
 #### Scenario: Отсутствие произвольных значений в метках
 - **WHEN** в истории, конфигурации или синхронизации участвуют имена репозиториев, организаций, правила, тексты ошибок, токены и секреты
 - **THEN** они не появляются в именах и значениях меток новых метрик и в экспозиции `/metrics`
-
 ### Requirement: Исключение запросов панели из HTTP-метрик вебхуков
 Запросы к слушателю панели администрирования SHALL NOT учитываться в `webhook_service_http_requests_total`, `webhook_service_http_request_duration_seconds` и `webhook_service_http_requests_in_flight`; эти метрики SHALL отражать только запросы основного HTTP-сервера.
 
 #### Scenario: Запрос к странице панели
 - **WHEN** выполнен запрос к любому маршруту слушателя панели, успешный или отклонённый
 - **THEN** значения `webhook_service_http_requests_total`, `webhook_service_http_request_duration_seconds` и `webhook_service_http_requests_in_flight` не изменяются из-за этого запроса
+### Requirement: Метрики автомерджа и bare-зеркал
+Сервис SHALL экспортировать счётчик `webhook_service_automerge_runs_total{result}`, гистограмму `webhook_service_automerge_run_duration_seconds{result}` и gauge `webhook_service_mirror_disk_usage_bytes` (суммарный размер bare-зеркал). `result` SHALL быть одним из `merged`, `up_to_date`, `conflict_pr_created`, `conflict_pr_reused`, `error`. Метки SHALL NOT содержать имена репозиториев, веток, правил, ПР, ошибки, токены и иные переменные данные.
+
+#### Scenario: Успешное слияние
+- **WHEN** выполнение правила автомерджа завершилось слиянием веток
+- **THEN** счётчик `webhook_service_automerge_runs_total` с `result="merged"` увеличивается на 1
+- **AND** длительность выполнения учитывается в `webhook_service_automerge_run_duration_seconds` с `result="merged"`
+
+#### Scenario: Конфликт и ошибка
+- **WHEN** выполнение правила создало или переиспользовало ПР-заготовку либо завершилось ошибкой
+- **THEN** счётчик и гистограмма учитывают выполнение с соответствующим значением `result`: `conflict_pr_created`, `conflict_pr_reused` или `error`
+- **AND** метки не содержат имён репозиториев, веток, правил и текста ошибки
+
+#### Scenario: Актуальное состояние веток
+- **WHEN** выполнение правила не нашло изменений для переноса
+- **THEN** учитывается значение `result="up_to_date"`
+
+#### Scenario: Размер зеркал
+- **WHEN** получена экспозиция `/metrics` после обновления данных о размере bare-зеркал
+- **THEN** gauge `webhook_service_mirror_disk_usage_bytes` содержит суммарный размер файлов зеркал в байтах
+- **AND** ошибка расчёта размера не прерывает экспозицию и не раскрывает пути и содержимое файлов
+
+#### Scenario: Отсутствие правил автомерджа
+- **WHEN** правила автомерджа не настроены
+- **THEN** метрики присутствуют в экспозиции с нулевыми значениями счётчиков и гистограмм
+- **AND** gauge размера зеркал равен нулю или последнему рассчитанному значению
+
+#### Scenario: Защита секретов
+- **WHEN** в конфигурации заданы токены и секреты
+- **THEN** значения секретов не встречаются в именах и значениях меток автомерджа и зеркал
